@@ -1,0 +1,21 @@
+{
+  "name": "echo-ar",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ECHO AR - The World Beyond Reality. An original single-player open-world 3D RPG for mobile browser first.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.171.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.171.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}
