@@ -9,7 +9,7 @@ import { Notice } from '../interface/Notice';
 import { ScreenFader, wait } from '../interface/ScreenFader';
 import { ArMode, type ArEndReason } from '../ar/ArMode';
 import { HandMode } from '../ar/HandMode';
-import { checkArSupport, checkHandSupport, errorMessage } from '../ar/support';
+import { checkArSupport, checkHandSupport, errorMessage, type SupportResult } from '../ar/support';
 import { detectQuality, pixelRatioFor, type QualitySettings } from './quality';
 import { Player, initPhysics, type MoveInput } from '../player/Player';
 import { CameraRig } from '../camera/CameraRig';
@@ -96,6 +96,12 @@ export class Game {
   private hintTimer = 18;
   private savedAtLabel = '';
   private hudClockText = '';
+  private cameraBeforeView: 'third' | 'first' | null = null;
+  private readonly viewTmp = new THREE.Vector3();
+  private readonly support: { ar: SupportResult; hand: SupportResult } = {
+    ar: { supported: false, reason: 'Checking support…' },
+    hand: { supported: false, reason: 'Checking support…' },
+  };
   private readonly moveInput: MoveInput = { forward: 0, strafe: 0, sprint: false, jump: false };
   private readonly gear = { boots: false, lantern: false, charm: false };
   private readonly noLook = { dx: 0, dy: 0 };
@@ -129,14 +135,14 @@ export class Game {
     this.menu = new MainMenu(this.root, {
       onPlay: () => void this.play(false),
       onNewGame: () => this.onNewGame(),
-      onAr: () => void this.startAr(),
-      onHand: () => void this.startHand(),
+      onAr: () => void this.startMode('ar', true),
+      onHand: () => void this.startMode('hand', true),
     });
     this.hud = new Hud(this.root, {
       onAction: (action) => this.handleAction(action),
       onScanHold: (down) => this.input?.hold('scan', down),
       onQuickSelect: (i) => {
-        if (this.mode === 'playing') this.inventory.quickIndex = i;
+        if (this.mode !== 'menu') this.inventory.quickIndex = i;
       },
     });
     this.panels = new Panels(this.root, {
@@ -146,8 +152,13 @@ export class Game {
     this.notice = new Notice(this.root);
     this.arMode = new ArMode(this.root, this.renderer, {
       onEnd: (reason, message) => this.onArEnded(reason, message),
+      onTap: (x, y) => this.handleViewTap(x, y),
     });
-    this.handMode = new HandMode(this.root, { onExit: () => void this.leaveHand() });
+    this.handMode = new HandMode(this.root, {
+      onExit: () => void this.exitViewMode(),
+      onTap: (x, y) => this.handleViewTap(x, y),
+      onPulse: () => this.handleViewPulse(),
+    });
 
     // Touch devices get the joystick and touch buttons.
     const coarse = window.matchMedia('(pointer: coarse)').matches;
@@ -197,9 +208,10 @@ export class Game {
   }
 
   private async refreshModeSupport(): Promise<void> {
-    const ar = await checkArSupport();
-    this.menu.setModeSupport('ar', ar);
-    this.menu.setModeSupport('hand', checkHandSupport());
+    this.support.ar = await checkArSupport();
+    this.support.hand = checkHandSupport();
+    this.menu.setModeSupport('ar', this.support.ar);
+    this.menu.setModeSupport('hand', this.support.hand);
   }
 
   private createRenderer(): boolean {
@@ -257,11 +269,9 @@ export class Game {
     });
     window.addEventListener('keydown', (event) => {
       if (event.code !== 'Escape') return;
-      if (this.mode === 'playing') {
+      if (this.mode !== 'menu') {
         if (this.panels.isOpen) this.closePanel();
         else if (!this.busy) this.openPanel('pause');
-      } else if (this.mode === 'hand') {
-        void this.leaveHand();
       }
     });
   }
@@ -271,14 +281,16 @@ export class Game {
     const height = window.innerHeight;
     const aspect = width / Math.max(height, 1);
 
-    this.renderer.setPixelRatio(pixelRatioFor(this.quality));
-    this.renderer.setSize(width, height);
+    // While an immersive WebXR session runs, the browser owns the canvas size.
+    if (!this.renderer.xr.isPresenting) {
+      this.renderer.setPixelRatio(pixelRatioFor(this.quality));
+      this.renderer.setSize(width, height);
+    }
 
     for (const camera of [this.menuCamera, this.cameraRig.camera]) {
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
     }
-    this.handMode?.resize(aspect);
   }
 
   // ------------------------------------------------------------------ Worlds
@@ -432,6 +444,10 @@ export class Game {
 
     world.scene.add(this.player.root);
     this.player.root.visible = true;
+    if (this.mode === 'ar' || this.mode === 'hand') {
+      world.setBackdrop(false);
+      world.scene.position.set(0, 0, 0);
+    }
     this.player.setBiome(world.heightAt, world.waterLevel, world.def.radius, world.staticColliders, x, z, cameraYaw + Math.PI);
 
     this.watch.clear(this.creatureManager);
@@ -493,7 +509,7 @@ export class Game {
   }
 
   private async saveGame(showToast = false): Promise<boolean> {
-    if (this.mode !== 'playing') return false;
+    if (this.mode === 'menu') return false;
     const data = this.buildSave();
     const ok = await this.saveSystem.save(data);
     if (ok) {
@@ -509,9 +525,11 @@ export class Game {
 
   /** Close panels, stop the world loop and go back to the title screen. */
   private async toMenu(saveFirst = true): Promise<void> {
-    if (this.busy || this.mode !== 'playing') return;
+    if (this.busy || this.mode === 'menu') return;
     this.busy = true;
     this.panels.close();
+    // Leave AR or hand control first so the camera and session stop before saving.
+    if (this.mode === 'ar' || this.mode === 'hand') await this.stopCurrentView();
     if (saveFirst) await this.saveGame(false);
     if (this.mode !== 'playing') { this.busy = false; return; }
     await this.fader.play('Returning to the title screen…', () => {
@@ -523,6 +541,10 @@ export class Game {
       this.creatureManager.clearAll();
       this.effects.clear();
       this.player.root.visible = false;
+      for (const w of this.worlds.values()) {
+        w.setBackdrop(true);
+        w.scene.position.set(0, 0, 0);
+      }
       this.mode = 'menu';
       this.modeElapsed = 0;
       this.hud.hide();
@@ -535,41 +557,223 @@ export class Game {
 
   // ------------------------------------------------------- Optional AR/hand modes
 
+  // ------------------------------------------------------- Gameplay view modes
+
   /**
-   * Optional WebXR AR mode. The AR permission prompt appears only here, after
-   * the user picks AR MODE. On denial or failure the game falls back to the
-   * standard 3D title screen and shows the reason.
+   * Start AR view or hand control. From the title screen this also starts the game:
+   * it CONTINUES an existing save, or begins a new journey. Permissions are
+   * requested only here, after the user picks the mode.
    */
-  private async startAr(): Promise<void> {
-    if (this.busy || this.mode !== 'menu') return;
+  private async startMode(kind: 'ar' | 'hand', fromMenu: boolean): Promise<void> {
+    if (this.busy) return;
     this.busy = true;
-    this.menu.hide();
-    this.fader.setVisible(true, 'Starting AR mode…');
+    await this.enterMode(kind, fromMenu);
+    this.busy = false;
+  }
+
+  private async enterMode(kind: 'ar' | 'hand', fromMenu: boolean): Promise<void> {
+    if (fromMenu) {
+      if (this.mode !== 'menu') return;
+      this.menu.hide();
+    } else if (this.mode !== 'playing') {
+      return;
+    }
+
+    this.fader.setVisible(true, kind === 'ar' ? 'Starting AR view…' : 'Starting hand control…');
+    let started = false;
     try {
-      // Called directly from the click so the browser still sees the user gesture.
-      await this.arMode.start();
-      this.mode = 'ar';
+      // Called before any await, so the browser still sees the user gesture.
+      if (kind === 'ar') await this.arMode.start();
+      else await this.handMode.start();
+      started = true;
+
+      if (fromMenu) {
+        // AR MODE and HAND TRACKING launch the full game directly.
+        this.beginGame(!this.savedData);
+      }
+      this.panels.close();
+      this.cameraBeforeView = kind === 'ar' ? this.cameraRig.mode : null;
+      if (kind === 'ar') this.cameraRig.mode = 'first';
+      this.mode = kind;
       this.modeElapsed = 0;
+      this.world.setBackdrop(false);
+      this.world.scene.position.set(0, 0, 0);
+      this.renderer.setClearColor(0x000000, 0);
+      this.hud.show();
+      this.refreshHud();
+      this.clock.getDelta();
+      this.autosaveTimer = Math.min(this.autosaveTimer, 6);
+      if (kind === 'ar') {
+        this.hud.toast(
+          this.arMode.kind === 'xr'
+            ? 'AR view active. The live world is around you.'
+            : 'Camera AR view active. The live world is over your camera.',
+        );
+      } else {
+        this.hud.toast('Hand control active. POINT scans, FIST walks, PINCH taps and turns, PALM sends a pulse.');
+      }
     } catch (error) {
-      this.mode = 'menu';
-      this.menu.show();
-      this.notice.show(errorMessage(error, 'AR could not start. You can play in standard 3D mode.'));
+      if (started) {
+        if (this.arMode.isRunning) {
+          this.mode = 'menu';
+          void this.arMode.stop();
+        }
+        if (this.handMode.isActive) this.handMode.stop();
+      }
+      if (fromMenu) {
+        this.mode = 'menu';
+        this.hud.hide();
+        this.menu.show();
+      }
+      this.notice.show(
+        errorMessage(
+          error,
+          kind === 'ar'
+            ? 'AR view could not start. You can play in standard 3D mode.'
+            : 'Hand control could not start. You can play in standard 3D mode.',
+        ),
+      );
     } finally {
       this.fader.setVisible(false);
+    }
+  }
+
+  /** Leave AR/hand and return to the standard 3D view. Does nothing in 3D. */
+  private async stopCurrentView(): Promise<void> {
+    const was = this.mode;
+    if (was !== 'ar' && was !== 'hand') return;
+    this.mode = 'playing';
+    if (was === 'ar') {
+      await this.arMode.stop();
+    } else {
+      this.handMode.stop();
+    }
+    this.restoreFromView();
+  }
+
+  private restoreFromView(): void {
+    for (const w of this.worlds.values()) {
+      w.setBackdrop(true);
+      w.scene.position.set(0, 0, 0);
+    }
+    if (this.cameraBeforeView) this.cameraRig.mode = this.cameraBeforeView;
+    this.cameraBeforeView = null;
+    this.renderer.setClearColor(WORLD_CLEAR, 1);
+    this.player.root.visible = !this.cameraRig.firstPerson;
+    this.hud.show();
+    this.clock.getDelta();
+  }
+
+  private async exitViewMode(): Promise<void> {
+    if (this.busy || (this.mode !== 'ar' && this.mode !== 'hand')) return;
+    this.busy = true;
+    try {
+      await this.stopCurrentView();
+      this.hud.toast('Back in standard 3D view.');
+    } finally {
       this.busy = false;
     }
   }
 
+  /** Switch between 3D, AR and hand from the pause panel. */
+  private async switchView(target: 'ar' | 'hand'): Promise<void> {
+    if (this.busy || this.mode === 'menu' || this.mode === target) return;
+    this.busy = true;
+    try {
+      await this.stopCurrentView();
+      await this.enterMode(target, false);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** AR view stopped by EXIT, a system end or a mode switch (ignored while switching). */
   private onArEnded(reason: ArEndReason, message?: string): void {
-    this.mode = 'menu';
-    this.modeElapsed = 0;
-    this.hud.hide();
-    this.menu.show();
-    this.resize();
-    this.clock.getDelta();
+    if (this.mode !== 'ar') return;
+    this.mode = 'playing';
+    this.restoreFromView();
     if (reason === 'error') {
       this.notice.show(message ?? 'The AR session stopped. You are back in standard 3D mode.');
+    } else {
+      this.hud.toast('Back in standard 3D view.');
     }
+  }
+
+  /** Open palm held in hand mode: send an echo pulse with the normal rules and stamina cost. */
+  private handleViewPulse(): void {
+    if (this.busy || this.panels.isOpen || this.mode !== 'hand' || !this.handMode.isActive) return;
+    this.doPulse();
+  }
+
+  /**
+   * Tap from hand PINCH or XR select. With a screen point it first taps the HUD or
+   * panel button under the cursor. Otherwise it captures the scanned creature in the
+   * watch, interacts with the nearby station/node/scripture, or shows a hint.
+   */
+  private handleViewTap(x: number | null, y: number | null): void {
+    if (this.busy || (this.mode !== 'hand' && this.mode !== 'ar')) return;
+
+    if (x !== null && y !== null) {
+      const under = document.elementFromPoint(x, y) as HTMLElement | null;
+      const btn = under?.closest<HTMLElement>('button, [data-pa], [data-quick-index], [data-hold], [data-action]');
+      if (btn) {
+        if (btn.dataset.hold === 'scan') {
+          // A tap on the hold-to-scan button keeps the scan running for one full scan.
+          btn.classList.add('is-active');
+          this.input.hold('scan', true);
+          window.setTimeout(() => {
+            this.input.hold('scan', false);
+            btn.classList.remove('is-active');
+          }, 1600);
+        } else {
+          btn.click();
+        }
+        return;
+      }
+    }
+    if (this.panels.isOpen) return;
+
+    const target = this.watch.target;
+    if (target && target.scanned && this.creatureManager.aliveWild().includes(target)) {
+      this.doCapture();
+      return;
+    }
+    if (this.nearInteractable) {
+      this.handleInteract();
+      return;
+    }
+    if (x !== null) {
+      this.hud.toast('Point at a scanned creature to capture, or stand near a station to interact.');
+    }
+  }
+
+  /** Draw the live world: opaque in 3D, transparent over the camera in AR and hand views. */
+  private renderPlayfield(): void {
+    const renderer = this.renderer;
+    if (this.mode === 'playing') {
+      renderer.setClearColor(WORLD_CLEAR, 1);
+      renderer.render(this.world.scene, this.cameraRig.camera);
+      return;
+    }
+
+    renderer.setClearColor(0x000000, 0);
+    if (this.mode === 'ar' && this.arMode.kind === 'xr') {
+      // Put the player's eye at the XR head pose; the physical phone supplies the look direction.
+      const xrCam = renderer.xr.getCamera();
+      xrCam.getWorldPosition(this.viewTmp);
+      this.viewTmp.sub(this.player.eyePosition);
+      this.world.scene.position.copy(this.viewTmp);
+    }
+    renderer.render(this.world.scene, this.cameraRig.camera);
+  }
+
+  /** In WebXR, walking follows the direction the phone faces. */
+  private syncXrHeading(): void {
+    const xrCam = this.renderer.xr.getCamera();
+    xrCam.getWorldDirection(this.viewTmp);
+    const len = Math.hypot(this.viewTmp.x, this.viewTmp.z);
+    if (len > 0.05) this.cameraRig.yaw = Math.atan2(-this.viewTmp.x / len, -this.viewTmp.z / len);
+    this.cameraRig.pitch = 0.06;
   }
 
   /**
@@ -577,67 +781,11 @@ export class Game {
    * after the user picks HAND TRACKING. On denial or failure the game falls back
    * to the standard 3D title screen and shows the reason.
    */
-  private async startHand(): Promise<void> {
-    if (this.busy || this.mode !== 'menu') return;
-    this.busy = true;
-    this.menu.hide();
-    this.fader.setVisible(true, 'Starting hand tracking…');
-    let started = false;
-    try {
-      // Called directly from the click so the browser still sees the user gesture.
-      await this.handMode.start();
-      started = true;
-      this.mode = 'hand';
-      this.modeElapsed = 0;
-      this.renderer.setClearColor(0x000000, 0);
-      this.handMode.resize(window.innerWidth / Math.max(window.innerHeight, 1));
-    } catch (error) {
-      this.menu.show();
-      this.notice.show(
-        errorMessage(error, 'Hand tracking could not start. You can play in standard 3D mode.'),
-      );
-    } finally {
-      this.fader.setVisible(false);
-      this.busy = false;
-      if (!started) this.renderer.setClearColor(WORLD_CLEAR, 1);
-    }
-  }
-
-  private async leaveHand(): Promise<void> {
-    if (this.busy || this.mode !== 'hand') return;
-    this.busy = true;
-    try {
-      await this.fader.play('Leaving hand tracking…', () => {
-        this.handMode.stop();
-        this.mode = 'menu';
-        this.modeElapsed = 0;
-        this.renderer.setClearColor(WORLD_CLEAR, 1);
-        this.menu.show();
-      });
-    } finally {
-      this.fader.setVisible(false);
-      this.busy = false;
-    }
-  }
-
   // ------------------------------------------------------------------ Main loop
 
   private tick = (time?: number, frame?: XRFrame): void => {
     if (!this.started) return;
-
-    if (this.mode === 'ar') {
-      const dt = Math.min(this.clock.getDelta(), 0.05);
-      this.arMode.update(dt, frame);
-      this.renderer.render(this.arMode.scene, this.arMode.camera);
-      return;
-    }
-
-    if (this.mode === 'hand') {
-      const dt = Math.min(this.clock.getDelta(), 0.05);
-      this.handMode.update(dt, time ?? performance.now());
-      this.renderer.render(this.handMode.scene, this.handMode.camera);
-      return;
-    }
+    void frame;
 
     if (this.mode === 'menu') {
       const dt = Math.min(this.clock.getDelta(), 0.05);
@@ -645,25 +793,38 @@ export class Game {
       this.modeElapsed += dt;
       this.updateMenuCamera();
       const world = this.loadWorld('verdant');
+      world.setBackdrop(true);
       world.update(dt, this.elapsed, this.menuCamera.position);
       this.renderer.setClearColor(WORLD_CLEAR, 1);
       this.renderer.render(world.scene, this.menuCamera);
       return;
     }
 
-    // Playing. Panels pause the simulation but keep the last frame on screen.
+    // Playing, AR view or hand control. Panels pause the simulation but keep the last frame.
     if (this.panels.isOpen) {
       this.input.clearEdges();
-      const dt = Math.min(this.clock.getDelta(), 0.05);
-      void dt;
-      this.renderer.setClearColor(WORLD_CLEAR, 1);
-      this.renderer.render(this.world.scene, this.cameraRig.camera);
+      const pausedDt = Math.min(this.clock.getDelta(), 0.05);
+      // Hand tracking keeps running while a panel is open so PINCH can tap panel buttons or EXIT.
+      if (this.mode === 'hand') {
+        this.handMode.update(pausedDt, time ?? performance.now());
+        this.handMode.takeLook();
+      }
+      this.renderPlayfield();
       return;
     }
 
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.elapsed += dt;
     this.modeElapsed += dt;
+
+    // Hand tracking updates first so its cursor, look, walk, tap and pulse reach the game this frame.
+    if (this.mode === 'hand') {
+      this.handMode.update(dt, time ?? performance.now());
+      if (this.panels.isOpen) {
+        this.renderPlayfield();
+        return;
+      }
+    }
     this.tickPlaying(dt);
   };
 
@@ -675,7 +836,10 @@ export class Game {
     for (let i = 0; i < 4; i++) {
       if (input.consume(`quick${i + 1}` as Action)) this.inventory.quickIndex = i;
     }
-    if (input.consume('camera')) this.toggleCamera();
+    if (input.consume('camera')) {
+      if (this.mode === 'ar') this.hud.toast('AR view uses the first-person view.');
+      else this.toggleCamera();
+    }
     if (input.consume('use')) this.useQuick();
     if (input.consume('bag')) { this.openPanel('inventory'); return; }
     if (input.consume('book')) { this.openPanel('book'); return; }
@@ -683,15 +847,25 @@ export class Game {
 
     // --- Camera look and player movement ---
     const look = input.consumeLook();
+    if (this.mode === 'hand') {
+      const handLook = this.handMode.takeLook();
+      look.dx += handLook.dx;
+      look.dy += handLook.dy;
+    }
     const zoom = input.consumeZoom();
     const jumping = input.consume('jump');
     const move = input.move();
+    if (this.mode === 'hand') {
+      const walk = this.handMode.walkForward;
+      if (walk > 0) move.forward = Math.max(-1, Math.min(1, move.forward + walk));
+    }
     this.moveInput.forward = move.forward;
     this.moveInput.strafe = move.strafe;
     this.moveInput.sprint = input.isDown('sprint');
     this.moveInput.jump = jumping;
 
     this.cameraRig.update(dt, look, zoom, this.player.position, world.heightAt);
+    if (this.mode === 'ar' && this.arMode.kind === 'xr') this.syncXrHeading();
     this.gear.boots = this.inventory.hasEffect('speed');
     this.gear.lantern = this.inventory.hasEffect('lantern');
     this.gear.charm = this.inventory.hasEffect('calm');
@@ -704,8 +878,9 @@ export class Game {
     this.effects.update(dt);
     this.creatureManager.update(dt, this.elapsed, this.player.position);
 
-    const scanHeld = input.isDown('scan');
-    const watchUpdate = this.watch.update(dt, this.cameraRig.camera, this.creatureManager, scanHeld, this.inventory.captureBonus());
+    const scanHeld = input.isDown('scan') || (this.mode === 'hand' && this.handMode.scanHeld);
+    const aimNdc = this.mode === 'hand' ? this.handMode.aimNdc : null;
+    const watchUpdate = this.watch.update(dt, this.cameraRig.camera, this.creatureManager, scanHeld, this.inventory.captureBonus(), aimNdc ?? undefined);
     this.hud.setScanActive(scanHeld);
     if (watchUpdate.newlyScanned) this.onScanned(watchUpdate.newlyScanned);
 
@@ -728,8 +903,7 @@ export class Game {
       if (this.hintTimer <= 0) this.hud.fadeHint();
     }
     this.refreshHud();
-    this.renderer.setClearColor(WORLD_CLEAR, 1);
-    this.renderer.render(world.scene, this.cameraRig.camera);
+    this.renderPlayfield();
   }
 
   private refreshHud(): void {
@@ -794,7 +968,7 @@ export class Game {
   }
 
   private handleAction(action: HudAction): void {
-    if (this.busy || this.mode !== 'playing' || this.panels.isOpen) return;
+    if (this.busy || this.mode === 'menu' || this.panels.isOpen) return;
     switch (action) {
       case 'menu': this.openPanel('pause'); break;
       case 'interact': this.handleInteract(); break;
@@ -1019,7 +1193,7 @@ export class Game {
   // ---------------------------------------------------------- Creature callbacks
 
   private onPlayerDamage(amount: number, source: Creature): void {
-    if (this.mode !== 'playing' || this.player.defeated) return;
+    if (this.mode === 'menu' || this.player.defeated) return;
     if (!this.player.hurt(amount)) return;
     const app = this.root.querySelector('.viewport');
     app?.classList.remove('is-hurt');
@@ -1154,6 +1328,11 @@ export class Game {
         break;
       case 'pause':
         base.savedAt = this.savedAtLabel || null;
+        base.view = this.mode === 'menu' ? 'playing' : this.mode;
+        base.viewAr = this.support.ar.supported;
+        base.viewHand = this.support.hand.supported;
+        base.viewArReason = this.support.ar.reason || 'AR view';
+        base.viewHandReason = this.support.hand.reason || 'Hand control';
         break;
     }
     this.input.clearEdges();
@@ -1161,8 +1340,19 @@ export class Game {
   }
 
   private onPanelAction(action: string, data: Record<string, string>): void {
-    if (this.mode !== 'playing') return;
+    if (this.mode === 'menu') return;
     switch (action) {
+      case 'view-3d':
+        this.closePanel();
+        void this.exitViewMode();
+        break;
+      case 'view-ar':
+      case 'view-hand': {
+        const target = action === 'view-ar' ? 'ar' : 'hand';
+        this.closePanel();
+        void this.switchView(target);
+        break;
+      }
       case 'slot': {
         const index = Number(data.index);
         if (this.selectedBagIndex === null) this.selectedBagIndex = index;
@@ -1315,7 +1505,7 @@ export class Game {
   }
 
   private async travelTo(biomeId: string): Promise<void> {
-    if (this.busy || this.mode !== 'playing') return;
+    if (this.busy || this.mode === 'menu') return;
     if (biomeId === this.currentBiomeId || !BIOME_ORDER.includes(biomeId as never)) return;
     this.busy = true;
     const dest = biomeById(biomeId);

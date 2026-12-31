@@ -12,7 +12,7 @@ export interface HandPoint {
   z?: number;
 }
 
-export type GestureName = 'none' | 'pinch' | 'palm' | 'point';
+export type GestureName = 'none' | 'pinch' | 'palm' | 'point' | 'fist';
 
 export interface GestureResult {
   gesture: GestureName;
@@ -64,6 +64,7 @@ function thumbExtended(points: readonly HandPoint[]): boolean {
  * - pinch: thumb tip and index tip touch (the other fingers must not all be open)
  * - point: only the index finger is up
  * - palm:  at least four fingers are up
+ * - fist:  the four fingers (not the thumb) are folded down
  * - none:  anything else
  * A "hold" is the same gesture kept steady for a short time; the mode that owns
  * the hand tracks that over time.
@@ -101,6 +102,10 @@ export function classifyGesture(points: readonly HandPoint[]): GestureResult {
 
   if (extended >= 4) {
     return { gesture: 'palm', pinchStrength };
+  }
+
+  if (!index && !middle && !ring && !pinky) {
+    return { gesture: 'fist', pinchStrength };
   }
 
   return { gesture: 'none', pinchStrength };

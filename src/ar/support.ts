@@ -9,20 +9,24 @@ export interface SupportResult {
   reason: string;
 }
 
-/** WebXR AR needs `navigator.xr` and an `immersive-ar` capable device. */
+/**
+ * AR view works in two ways: WebXR AR when the device supports it, or a camera
+ * AR view (rear camera behind the live game) on any device with a camera.
+ */
 export async function checkArSupport(): Promise<SupportResult> {
+  const hasCamera = typeof navigator.mediaDevices?.getUserMedia === 'function';
   const xr = navigator.xr as XRSystem | undefined;
-  if (!xr) {
-    return { supported: false, reason: 'WebXR is not available in this browser.' };
+  if (xr) {
+    try {
+      if (await xr.isSessionSupported('immersive-ar')) return { supported: true, reason: '' };
+    } catch {
+      // Keep checking the camera fallback below.
+    }
   }
-  try {
-    const supported = await xr.isSessionSupported('immersive-ar');
-    return supported
-      ? { supported: true, reason: '' }
-      : { supported: false, reason: 'This device does not support WebXR AR.' };
-  } catch {
-    return { supported: false, reason: 'AR support could not be checked on this device.' };
+  if (hasCamera) {
+    return { supported: true, reason: 'Camera AR view on this device.' };
   }
+  return { supported: false, reason: 'This device has no WebXR AR and no camera for AR view.' };
 }
 
 /** Hand tracking needs a camera, WebAssembly and WebGL 2. */

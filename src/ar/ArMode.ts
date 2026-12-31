@@ -1,272 +1,282 @@
 import * as THREE from 'three';
-import { createEchoGateModel, type GateModel } from './gateModel';
 
 export type ArEndReason = 'exit' | 'error';
+export type ArKind = 'xr' | 'camera';
 
-export interface ArModeCallbacks {
+export interface ArCallbacks {
+  /** The AR view stopped (EXIT button, system end, or an error). */
   onEnd: (reason: ArEndReason, message?: string) => void;
+  /** A screen tap that did not hit a button (XR select), for capture/interact. */
+  onTap: (x: number | null, y: number | null) => void;
 }
 
-/** The model is about 4.9 units tall, so this makes a diorama about 0.66 m tall. */
-const GATE_SCALE = 0.135;
-
-function describeStartError(error: unknown): string {
-  const name = error instanceof Error ? error.name : '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return 'AR permission was denied. You can play in standard 3D mode.';
+function errorName(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'name' in error) {
+    return String((error as { name?: unknown }).name ?? '');
   }
-  if (name === 'NotSupportedError') {
-    return 'This device cannot start an AR session. You can play in standard 3D mode.';
-  }
-  return 'AR could not start on this device. You can play in standard 3D mode.';
+  return '';
 }
 
 /**
- * Optional WebXR AR mode. The camera and AR permission are requested only when
- * `start()` runs (after the user picks AR MODE on the title screen).
+ * AR view for the full game. It only supplies the camera background and the
+ * XR session; the live game world (creatures, watch, HUD, panels) is drawn by
+ * Game over it.
  *
- * Flow: find real surfaces with WebXR hit-test, show a reticle, place the Echo
- * Gate on tap, and return to the standard 3D view when the session ends.
+ * Two ways to run:
+ * - xr:     WebXR `immersive-ar` (Android Chrome + ARCore). The live world is drawn
+ *           over the real camera with a transparent canvas, and the HUD/panels are
+ *           part of the DOM overlay. Taps on empty space arrive as `select`.
+ * - camera: rear camera video behind a transparent canvas on any device with a
+ *           camera (iOS Safari, desktop). This is the fallback when WebXR AR is missing.
+ *
+ * Camera and AR permission are requested only inside `start()`, after the user
+ * picks the AR button.
  */
 export class ArMode {
-  readonly scene = new THREE.Scene();
-  /** Placeholder camera. WebXR supplies the real camera while the session runs. */
-  readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
-
+  private readonly host: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly callbacks: ArModeCallbacks;
+  private readonly callbacks: ArCallbacks;
   private readonly overlay: HTMLDivElement;
   private readonly hintEl: HTMLElement;
-  private readonly gate: GateModel;
-  private readonly placedRoot = new THREE.Group();
-  private readonly reticle: THREE.Mesh;
-  private readonly reticleMaterial: THREE.MeshBasicMaterial;
+  private readonly camEl: HTMLDivElement;
+  private readonly video: HTMLVideoElement;
 
   private session: XRSession | null = null;
-  private hitTestSource: XRHitTestSource | null = null;
-  private referenceSpace: XRReferenceSpace | null = null;
-
+  private stream: MediaStream | null = null;
+  private _kind: ArKind | null = null;
   private running = false;
-  private placed = false;
-  private elapsed = 0;
-  private energy = 0;
-  private grow = 0;
-  private endReason: ArEndReason = 'exit';
 
-  private readonly tmpPosition = new THREE.Vector3();
-  private readonly tmpQuaternion = new THREE.Quaternion();
-
-  constructor(root: HTMLElement, renderer: THREE.WebGLRenderer, callbacks: ArModeCallbacks) {
+  constructor(host: HTMLElement, renderer: THREE.WebGLRenderer, callbacks: ArCallbacks) {
+    this.host = host;
     this.renderer = renderer;
     this.callbacks = callbacks;
 
+    // Rear camera layer for the camera AR view (sits under the transparent 3D canvas).
+    const cam = document.createElement('div');
+    cam.className = 'ar-cam';
+    cam.setAttribute('aria-hidden', 'true');
+    cam.innerHTML = '<video class="ar-cam__video" muted playsinline autoplay></video>';
+    host.appendChild(cam);
+    this.camEl = cam;
+    this.video = cam.querySelector('video') as HTMLVideoElement;
+
+    // Compact chip with the EXIT button. It stays inside the HUD safe area.
     const overlay = document.createElement('div');
-    overlay.className = 'ar-overlay';
-    overlay.setAttribute('aria-label', 'AR mode controls');
+    overlay.className = 'ar-overlay mode-chip';
+    overlay.setAttribute('aria-label', 'AR view controls');
     overlay.innerHTML = `
-      <div class="ar-overlay__bar">
-        <span class="ar-overlay__tag">AR MODE</span>
-        <button class="hud__btn" type="button" data-action="exit-ar">EXIT AR</button>
+      <div class="mode-chip__head">
+        <span class="mode-chip__tag">AR VIEW</span>
+        <button class="mode-chip__exit" type="button" data-action="exit-ar">EXIT</button>
       </div>
-      <p class="ar-overlay__hint" data-ar-hint>
-        Move your phone slowly to find a surface. Then tap the screen to place the Echo Gate.
-      </p>
+      <p class="mode-chip__hint" data-ar-hint>Starting AR view…</p>
     `;
-    root.appendChild(overlay);
+    host.appendChild(overlay);
     this.overlay = overlay;
     this.hintEl = overlay.querySelector('[data-ar-hint]') as HTMLElement;
     (overlay.querySelector('[data-action="exit-ar"]') as HTMLButtonElement).addEventListener('click', () => {
       void this.stop();
     });
+  }
 
-    // Lights tuned for the transparent AR view.
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x2a3038, 1.2));
-    const key = new THREE.DirectionalLight(0xffffff, 1.2);
-    key.position.set(1.5, 3, 2);
-    this.scene.add(key);
+  get kind(): ArKind | null {
+    return this._kind;
+  }
 
-    this.gate = createEchoGateModel();
-    this.placedRoot.visible = false;
-    this.placedRoot.scale.setScalar(GATE_SCALE);
-    this.placedRoot.add(this.gate.group);
-    this.scene.add(this.placedRoot);
-
-    this.reticleMaterial = new THREE.MeshBasicMaterial({
-      color: 0x6ff2ff,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const reticleGeometry = new THREE.RingGeometry(0.1, 0.13, 40);
-    reticleGeometry.rotateX(-Math.PI / 2);
-    this.reticle = new THREE.Mesh(reticleGeometry, this.reticleMaterial);
-    this.reticle.matrixAutoUpdate = false;
-    this.reticle.visible = false;
-    this.scene.add(this.reticle);
+  get isRunning(): boolean {
+    return this.running;
   }
 
   /**
-   * Request the AR session and set up hit-testing.
-   * Throws an Error with a user-facing message when AR cannot start.
+   * Start the AR view: WebXR AR when available, else the camera AR view.
+   * Throws an Error with a user-facing message when neither can start.
+   * Called directly from the click, so the browser still sees the user gesture.
    */
-  async start(): Promise<void> {
-    const xr = navigator.xr as XRSystem | undefined;
-    if (!xr) throw new Error('WebXR is not available in this browser. You can play in standard 3D mode.');
+  async start(): Promise<ArKind> {
+    if (this.running) return this._kind ?? 'camera';
 
     this.overlay.classList.add('is-active');
+    this.setHint('Starting AR view…');
 
-    let session: XRSession;
-    try {
-      session = await xr.requestSession('immersive-ar', {
-        requiredFeatures: ['hit-test'],
-        optionalFeatures: ['dom-overlay'],
-        domOverlay: { root: this.overlay },
-      });
-    } catch (error) {
-      this.overlay.classList.remove('is-active');
-      throw new Error(describeStartError(error));
+    const xr = navigator.xr as XRSystem | undefined;
+    if (xr) {
+      let xrAvailable = false;
+      try {
+        xrAvailable = await xr.isSessionSupported('immersive-ar');
+      } catch {
+        xrAvailable = false;
+      }
+      if (xrAvailable) {
+        try {
+          await this.startXr(xr);
+          this._kind = 'xr';
+          this.running = true;
+          this.setHint(
+            'AR view active. The live world is around you. Move with the joystick or WASD. Tap the screen to interact. Press EXIT to return to 3D.',
+          );
+          return 'xr';
+        } catch (error) {
+          const name = errorName(error);
+          await this.closeXr();
+          if (name === 'NotAllowedError' || name === 'SecurityError') {
+            this.resetUi();
+            throw new Error('AR permission was denied. You can play in standard 3D mode.');
+          }
+          // WebXR AR is not usable here: fall through to the camera AR view.
+        }
+      }
     }
 
+    await this.startCamera();
+    this._kind = 'camera';
+    this.running = true;
+    this.setHint(
+      'Camera AR view. Move with the joystick or WASD. Drag the view to look. Press EXIT to return to 3D.',
+    );
+    return 'camera';
+  }
+
+  /** End the AR view (EXIT button, mode switch, or leaving the game). Safe to call more than once. */
+  async stop(): Promise<void> {
+    if (!this.running) return;
+    const session = this.session;
+    if (session) {
+      try {
+        await session.end();
+      } catch {
+        this.finish('exit');
+      }
+      return;
+    }
+    this.finish('exit');
+  }
+
+  private async startXr(xr: XRSystem): Promise<void> {
+    // Called before any await, so the browser still counts this as the user gesture.
+    const session = await xr.requestSession('immersive-ar', {
+      requiredFeatures: ['dom-overlay'],
+      optionalFeatures: [],
+      domOverlay: { root: this.host },
+    });
     try {
       this.renderer.xr.enabled = true;
       this.renderer.xr.setReferenceSpaceType('local');
       await this.renderer.xr.setSession(session);
-
-      const viewerSpace = await session.requestReferenceSpace('viewer');
-      const requestHitTest = session.requestHitTestSource;
-      if (typeof requestHitTest !== 'function') throw new Error('Hit test is not supported.');
-      const source = await requestHitTest.call(session, { space: viewerSpace });
-      if (!source) throw new Error('Hit test is not supported.');
-      const referenceSpace = this.renderer.xr.getReferenceSpace();
-      if (!referenceSpace) throw new Error('No AR reference space.');
-
+      // Make sure the session has a local reference space before the first frame.
+      if (!this.renderer.xr.getReferenceSpace()) await session.requestReferenceSpace('local');
       this.session = session;
-      this.hitTestSource = source;
-      this.referenceSpace = referenceSpace;
-      this.endReason = 'exit';
-      this.placed = false;
-      this.grow = 0;
-      this.energy = 0;
-      this.elapsed = 0;
-      this.placedRoot.visible = false;
-      this.reticle.visible = false;
-      this.hintEl.textContent =
-        'Move your phone slowly to find a surface. Then tap the screen to place the Echo Gate.';
-
-      session.addEventListener('select', this.onSelect);
       session.addEventListener('end', this.onSessionEnd);
-      this.running = true;
+      session.addEventListener('select', this.onSelect);
     } catch (error) {
       session.removeEventListener('end', this.onSessionEnd);
+      session.removeEventListener('select', this.onSelect);
       try {
         await session.end();
       } catch {
         // The session may already be gone.
       }
-      this.overlay.classList.remove('is-active');
-      const message =
-        error instanceof Error && error.message === 'Hit test is not supported.'
-          ? 'This device cannot find surfaces for AR. You can play in standard 3D mode.'
-          : 'AR could not start on this device. You can play in standard 3D mode.';
-      throw new Error(message);
+      throw error;
     }
   }
 
-  /** Call every animation frame while the AR session is active. */
-  update(dt: number, frame?: XRFrame): void {
-    if (!this.running) return;
-    this.elapsed += dt;
-
-    if (frame && this.hitTestSource && this.referenceSpace) {
+  private async closeXr(): Promise<void> {
+    const session = this.session;
+    this.session = null;
+    if (session) {
+      session.removeEventListener('end', this.onSessionEnd);
+      session.removeEventListener('select', this.onSelect);
       try {
-        const results = frame.getHitTestResults(this.hitTestSource);
-        const pose = results.length > 0 ? results[0].getPose(this.referenceSpace) : undefined;
-        if (pose) {
-          this.reticle.visible = true;
-          this.reticle.matrix.fromArray(pose.transform.matrix);
-        } else {
-          this.reticle.visible = false;
-        }
+        await session.end();
       } catch {
-        this.endReason = 'error';
-        void this.stop();
-        return;
+        // The session may already be gone.
       }
     }
-
-    this.energy = Math.max(0, this.energy - dt * 0.9);
-    this.reticleMaterial.opacity = 0.7 + Math.sin(this.elapsed * 4) * 0.2;
-
-    if (this.placedRoot.visible) {
-      // Short pop-in when the gate is placed or moved.
-      this.grow = Math.min(1, this.grow + dt / 0.32);
-      const eased = 1 - Math.pow(1 - this.grow, 3);
-      this.placedRoot.scale.setScalar(GATE_SCALE * (0.25 + 0.75 * eased));
-    }
-
-    this.gate.update(this.elapsed, this.energy, 0);
+    this.renderer.xr.enabled = false;
   }
 
-  /** End the AR session. Safe to call more than once. */
-  async stop(): Promise<void> {
-    const session = this.session;
-    if (!session) return;
-    try {
-      await session.end();
-    } catch {
-      this.finish();
+  private async startCamera(): Promise<void> {
+    if (typeof navigator.mediaDevices?.getUserMedia !== 'function') {
+      this.resetUi();
+      throw new Error('This browser cannot open a camera or run WebXR AR. You can play in standard 3D mode.');
     }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+    } catch (error) {
+      this.resetUi();
+      const name = errorName(error);
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        throw new Error('Camera permission was denied. You can play in standard 3D mode.');
+      }
+      if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+        throw new Error('No camera was found on this device. You can play in standard 3D mode.');
+      }
+      throw new Error('The AR camera could not be opened. You can play in standard 3D mode.');
+    }
+
+    this.stream = stream;
+    this.video.srcObject = stream;
+    this.camEl.classList.add('is-visible');
+    try {
+      await this.video.play();
+    } catch {
+      // Muted inline video normally plays. If it does not, the first frame starts it.
+    }
+    stream.getVideoTracks()[0]?.addEventListener('ended', this.onCameraEnded);
   }
 
   private readonly onSelect = (): void => {
-    if (!this.running || !this.reticle.visible) return;
-
-    this.tmpPosition.setFromMatrixPosition(this.reticle.matrix);
-    this.tmpQuaternion.setFromRotationMatrix(this.reticle.matrix);
-    this.placedRoot.position.copy(this.tmpPosition);
-    this.placedRoot.quaternion.copy(this.tmpQuaternion);
-    this.placedRoot.visible = true;
-    this.grow = 0;
-    this.energy = 1;
-
-    if (!this.placed) {
-      this.placed = true;
-      this.hintEl.textContent = 'Echo Gate placed. Tap again to move it, or press EXIT AR to return to 3D.';
-    }
+    if (!this.running || this._kind !== 'xr') return;
+    this.callbacks.onTap(null, null);
   };
 
   private readonly onSessionEnd = (): void => {
-    this.finish();
+    this.finish('exit');
   };
 
-  private finish(): void {
+  private readonly onCameraEnded = (): void => {
+    if (this.running && this._kind === 'camera') this.finish('error');
+  };
+
+  private finish(reason: ArEndReason): void {
     if (!this.running) return;
     this.running = false;
 
     const session = this.session;
     this.session = null;
-    session?.removeEventListener('select', this.onSelect);
-    session?.removeEventListener('end', this.onSessionEnd);
-
-    const source = this.hitTestSource;
-    this.hitTestSource = null;
-    if (source) {
-      try {
-        source.cancel();
-      } catch {
-        // The hit test source is already gone with the session.
-      }
+    if (session) {
+      session.removeEventListener('end', this.onSessionEnd);
+      session.removeEventListener('select', this.onSelect);
     }
-    this.referenceSpace = null;
+    this.renderer.xr.enabled = false;
 
-    this.reticle.visible = false;
-    this.placedRoot.visible = false;
-    this.overlay.classList.remove('is-active');
+    if (this.stream) {
+      for (const track of this.stream.getTracks()) {
+        track.removeEventListener('ended', this.onCameraEnded);
+        track.stop();
+      }
+      this.stream = null;
+    }
+    this.video.srcObject = null;
+    this.camEl.classList.remove('is-visible');
+    this._kind = null;
+    this.resetUi();
 
-    const reason = this.endReason;
     const message =
-      reason === 'error' ? 'The AR session stopped with an error. You are back in standard 3D mode.' : undefined;
+      reason === 'error'
+        ? 'The AR camera stopped. You are back in standard 3D mode.'
+        : undefined;
     this.callbacks.onEnd(reason, message);
+  }
+
+  private resetUi(): void {
+    this.overlay.classList.remove('is-active');
+  }
+
+  private setHint(text: string): void {
+    this.hintEl.textContent = text;
   }
 }

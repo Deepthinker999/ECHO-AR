@@ -6,8 +6,9 @@ creatures with the **ECHO Watch**, summon companions through portals, craft at t
 mend broken coins, and uncover the lore of the keepers.
 
 **All eleven milestones are built (Milestones 1–11).** The game runs in the browser with
-Three.js, Rapier physics (WebAssembly) and IndexedDB saves. AR mode and hand tracking are
-optional extra modes and never ask for a camera unless you pick them.
+Three.js, Rapier physics (WebAssembly) and IndexedDB saves. AR view and hand control are
+optional ways to play the same live game: creatures, scanning, inventory, crafting,
+quests and saves all work there. The game never asks for a camera unless you pick one of them.
 
 ---
 
@@ -115,15 +116,38 @@ optional extra modes and never ask for a camera unless you pick them.
   their AI at 5 Hz; biomes are built only when first visited; the hand tracking model is
   code-split and loads only when selected.
 
-### Milestone 11 - Optional hand tracking and WebXR AR
-- **AR MODE**: checks `navigator.xr` support, asks for AR only after you press the
-  button, handles denial, and falls back to standard 3D. Placing the Echo Gate diorama
-  uses WebXR hit-test. Needs an ARCore Android phone with Chrome and HTTPS.
-- **HAND TRACKING**: front camera, MediaPipe hand landmarks on the device, and gesture
-  controls for a hologram Echo Gate (POINT highlight, PINCH rotate, PALM hold = pulse).
-  Camera denial falls back to 3D.
-- Both modes work as separate preview modes around the Echo Gate model; they are **not
-  yet connected to the full gameplay** (creatures, inventory and quests).
+### Milestone 11 - AR view and hand control for the full game
+- **AR MODE** runs the full live game over the camera. Press **AR MODE** on the title
+  screen and it starts or continues your journey in AR view; you can also switch to it
+  from the pause panel (**VIEW: AR VIEW**). It asks for permission only after you press
+  the button and handles denial by falling back to standard 3D.
+  - **WebXR AR** (Android Chrome + ARCore, HTTPS): the live world is drawn around you
+    over the real camera. The HUD, panels and pause menu are part of the DOM overlay.
+    A tap on the screen captures a scanned creature in the watch, or interacts with the
+    nearby station, node or scripture.
+  - **Camera AR view** (any device with a camera, for example iOS Safari or desktop):
+    the rear camera plays behind the transparent live game. You play in first person:
+    move with the joystick or WASD and drag to look.
+  - Movement, scanning (SCAN / Q hold), pulse, capture, summon, bag, book, crafting,
+    market, Waygate, quests, saves and travel all work in AR view.
+- **HAND TRACKING** runs the full live game over the front camera. Press **HAND TRACKING**
+  on the title screen, or **VIEW: HAND CONTROL** in the pause panel. MediaPipe finds one
+  hand on the device and drives the game:
+  - **POINT** aims the hand cursor. It also aims the ECHO Watch: point at a creature and
+    keep pointing to scan it. The cursor highlights the watch target in the HUD.
+  - **FIST** walks the player forward.
+  - **PINCH** and move turns the view. A quick PINCH is a tap: it presses HUD and panel
+    buttons (BAG, BOOK, quests, quick belt, close, pause buttons), captures the scanned
+    creature under the cursor, or interacts with a nearby station, node or scripture.
+  - **PALM** held open for about one second sends an echo pulse (same stamina cost and
+    calming effect as PULSE).
+  - Hand tracking keeps running while a panel is open, so you can open the bag, use
+    items, craft, travel or close the panel with PINCH taps.
+  - You can use the touch joystick, RUN/JUMP and on-screen buttons with your other hand
+    or with a mouse and keyboard at the same time.
+- The pause panel has a **VIEW** row (**3D VIEW**, **AR VIEW**, **HAND CONTROL**) and an
+  **EXIT** button on each mode chip returns to 3D. The mode stays on the same save, so you
+  can switch views at any time without losing progress.
 
 ---
 
@@ -131,10 +155,11 @@ optional extra modes and never ask for a camera unless you pick them.
 
 - **Node.js 18 or newer** (Node 20+ recommended) and npm.
 - A modern browser with WebGL 2 (Chrome, Edge, Firefox, Safari, or a phone browser).
-- Optional, for AR MODE: an Android phone with ARCore, Chrome, and the page served over
-  HTTPS (or `localhost`).
-- Optional, for HAND TRACKING: a camera, WebGL 2, and the page served over HTTPS (or
+- Optional, for AR MODE: a camera. WebXR AR on the world (instead of the camera AR
+  view) needs an Android phone with ARCore, Chrome, and the page served over HTTPS (or
   `localhost`).
+- Optional, for HAND TRACKING: a camera, WebGL 2, and the page served over HTTPS (or
+  `localhost`). A computer or phone with a working camera is enough.
 
 ## Install and run
 
@@ -187,9 +212,24 @@ optional extra modes and never ask for a camera unless you pick them.
 | Use quick item | 1–4 select, G use | Tap quick slot, USE |
 | Bag / Book / Quests | B / N / J | BAG / BOOK / quest tracker |
 | Pause | Esc | MENU |
+| Switch view (3D / AR / hand) | Pause panel **VIEW** row | MENU, then **VIEW** row |
+| Exit AR or hand view | EXIT button on the mode chip | EXIT button on the mode chip |
 
 On desktop the ECHO Watch targets the creature nearest the centre of the screen. On
-touch the same rule applies: point the camera at the creature, then hold SCAN.
+touch the same rule applies: point the camera at the creature, then hold SCAN. In hand
+control the watch targets the creature under the hand cursor instead.
+
+### Hand control gestures
+
+| Gesture | How to make it | What it does |
+| --- | --- | --- |
+| **POINT** | Only your index finger is up | Shows the cursor; aims the watch; keep pointing to scan a creature |
+| **FIST** | Four fingers folded down | Walks the player forward while held |
+| **PINCH** | Thumb and index tips touch | Drag to turn the view. Quick pinch (let go without moving) taps the button under the cursor, captures a scanned creature, or interacts with a nearby station |
+| **PALM** | Open hand, four fingers up | Keep it open for about one second to send an echo pulse |
+
+A tiny mode chip on the left side shows the current gesture, the hold bar, a short hint
+and the EXIT button.
 
 ## Quick start guide
 
@@ -216,10 +256,22 @@ touch the same rule applies: point the camera at the creature, then hold SCAN.
    your biome, bag, coins, quests and position.
 8. Mobile check: open the page in a phone viewport or on a phone. The joystick, RUN/JUMP,
    quick belt and action buttons must fit on screen. Drag the view to look around.
-9. Optional hand tracking test: on the title screen press **HAND TRACKING**, allow the
-   camera, and show one hand. Hold an open palm for about one second to fire a pulse.
-10. Optional AR test on an AR phone: open the page over HTTPS, press **AR MODE**, allow
-    AR, move the phone over a floor or table, and tap to place the Echo Gate.
+9. Optional hand control test: on the title screen press **HAND TRACKING** and allow the
+   camera. A new or saved game starts in hand control (or use **MENU > VIEW > HAND
+   CONTROL** from the 3D game). Show one hand:
+   - **POINT** at a creature and keep pointing until the watch card says it is scanned.
+   - **PINCH** quickly at the scanned creature to capture it, or at the **BAG** button to
+     open the bag. A quick **PINCH** on the **X** or **EXIT** button closes it.
+   - Make a **FIST** to walk forward.
+   - **PINCH** and move to turn the view.
+   - Hold an open **PALM** for about one second to send an echo pulse and calm a nearby
+     creature.
+10. Optional AR test: open the page over HTTPS, press **AR MODE**, and allow the camera.
+    The full game starts over the camera with the HUD. On an ARCore Android phone with
+    WebXR, the world is drawn around you; on other phones and computers the rear camera
+    plays behind the game in first person. Walk, scan and capture a creature, open the
+    bag (B or BAG) and quests, then use **MENU > VIEW > 3D VIEW** or **EXIT** to return
+    to 3D. Changes stay in the same save.
 
 ## Project structure
 
@@ -272,11 +324,10 @@ src/
     Progress.ts             XP, levels, quest counters, echoes, claimed rewards
     scriptures.ts           Eight original lore scriptures and positions
   ar/
-    support.ts              WebXR AR and camera feature checks
-    gateModel.ts            Echo Gate model used by the AR and hand scenes
-    ArMode.ts               WebXR immersive-ar session, hit-test, gate placement, overlay
-    handGestures.ts         Hand landmark connections and pinch/palm/point classifier
-    HandMode.ts             Camera feed, MediaPipe hand tracking, gesture routing, holo scene
+    support.ts              WebXR AR / camera AR and hand tracking feature checks
+    ArMode.ts               AR camera layer and WebXR immersive-ar session for the live game
+    handGestures.ts         Hand landmark connections and pinch/palm/point/fist classifier
+    HandMode.ts             Front camera, MediaPipe hand tracking, cursor, look/walk/scan/tap/pulse input
   interface/
     MainMenu.ts             Title screen, PLAY/CONTINUE/NEW GAME and optional mode buttons
     Hud.ts                  Vitals, watch card, quest tracker, quick belt, actions, touch UI
@@ -304,9 +355,21 @@ src/
 - **Saving** uses one IndexedDB object store (`echo-ar` > `saves` > `slot-1`). Save
   version is checked on load. If IndexedDB is unavailable the game still plays and says
   it could not save.
-- **Optional AR and hand tracking** stay separate from the standard 3D game: they build
-  their own Three.js scene, pause the world, and resume on exit. No permission is asked
-  until you select one of those buttons.
+- **AR view and hand control** are presentation and input layers over the same game
+  world. `Game` runs the same `tickPlaying()` loop (player, creatures, watch, inventory,
+  quests, saves) for 3D, AR and hand modes; only the camera layer, clear mode and input
+  differ. In AR and hand views the biome sky, fog and solid background are hidden and the
+  canvas is drawn transparent over the camera feed (or XR passthrough), so the live world
+  shows on the camera. Entering a mode never creates a second game state.
+- **Hand input**: `HandMode` turns the camera landmarks into a screen cursor, aim NDC for
+  `Watch.update()`, a walk value, camera look deltas and tap/pulse events. `Game` handles
+  a tap as a button press under the cursor first (HUD or panel), then a capture of the
+  scanned watch target, then an interaction with the nearby station. Taps and pulses are
+  ignored while paused if they would change the world, except button presses.
+- **WebXR AR**: inside an `immersive-ar` session, the live world scene is translated so
+  the player's eye matches the XR head pose; walking follows the direction the phone
+  faces, and the HUD/panels are exposed through the DOM overlay. `select` (a tap on empty
+  space) becomes a capture/interact tap. No permission is asked until you select a mode.
 - **Weather** particles follow the active camera, fade between kinds, and add fog and a
   light multiplier while active.
 
@@ -325,20 +388,30 @@ src/
 
 ## Honest limits
 
-- AR MODE and HAND TRACKING are optional preview modes around the Echo Gate model. They
-  do not yet control the player, creatures or inventory inside AR or with hand gestures.
-- The placed AR gate is fixed to local AR space. It does not use surface anchors and is
-  not hidden behind real furniture.
-- Real AR sessions and real-camera hand tracking could not be verified in the build
-  environment. They were checked with stubbed WebXR and synthetic hand landmarks only.
+- AR view and hand control now drive the full game (creatures, scanning, bag, crafting,
+  quests, travel and saves). The AR and hand modes are views over the live game, not a
+  separate game state.
+- **Camera AR view and hand control were verified with headless Chromium's fake camera
+  and stubbed hand landmarks**, not on a real phone camera or with a real hand. Tracking
+  quality, latency and frame rate on real phones still need a real-device check.
+- **WebXR AR was only checked with stubbed XR responses** (permission denial and session
+  fallback). A real `immersive-ar` session on an ARCore phone could not be run here.
+- WebXR AR has no surface hit-test or surface anchors. The world is placed around you at
+  game scale (ground about 1.64 m below eye level) and follows your movement; it does
+  not lock onto a table or floor, and it does not hide objects behind real furniture.
+- The hand gesture set is small: POINT, FIST, PINCH and PALM. Complex hand poses are not
+  recognised. Bright light, hand distance and camera quality affect detection.
+- On phones without WebXR, AR view is a first-person game over the rear camera, not a
+  placed 3D diorama on a real surface.
 - There is no audio, no multiplayer, and no cloud save. One save slot is stored in this
   browser's IndexedDB.
 - The market sells items and buys resources; it does not trade captured creatures.
 
 ## Roadmap notes
 
-All eleven milestones are built. Natural next steps: connect AR/hand modes to the real
-gameplay, add more creatures and quests, add sound, and test frame rate on real phones.
+All eleven milestones are built, and AR view and hand control now run the full game.
+Natural next steps: test on real phones and ARCore devices, add surface placement to
+WebXR AR, add more creatures and quests, and add sound.
 
 ## Licenses and originality
 

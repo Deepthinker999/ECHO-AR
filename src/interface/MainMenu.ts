@@ -55,7 +55,7 @@ export class MainMenu {
           </div>
         </div>
         <p class="menu__privacy">
-          AR and hand tracking are optional. PLAY never asks for camera access.
+          AR and hand tracking are optional and run the full game. PLAY never asks for camera access.
         </p>
         <ul class="menu__meta" aria-label="Game facts">
           <li>Single-player</li>
@@ -96,7 +96,7 @@ export class MainMenu {
     button.disabled = !result.supported;
     if (result.supported) {
       sub.textContent =
-        kind === 'ar' ? 'Place the Echo Gate in your room' : 'Control the Echo Gate with your hand';
+        kind === 'ar' ? 'Play the full game over your camera' : 'Play the full game with hand gestures';
     } else {
       sub.textContent = result.reason;
     }

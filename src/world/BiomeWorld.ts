@@ -116,6 +116,9 @@ export class BiomeWorld {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly fog: THREE.FogExp2;
+  private readonly bgColor = new THREE.Color(0x0a1f2e);
+  /** False in AR and hand views: sky, fog and solid background are hidden so the camera shows through. */
+  private backdropVisible = true;
   private readonly fogTint = new THREE.Color();
   private weatherKinds: WeatherKind[];
   private weatherIndex = 0;
@@ -130,7 +133,7 @@ export class BiomeWorld {
     this.heightAt = def.heightAt;
     this.waterLevel = def.waterLevel;
     this.scene.name = def.name;
-    this.scene.background = new THREE.Color(0x0a1f2e);
+    this.scene.background = this.bgColor;
     this.fog = new THREE.FogExp2(0xc9ecff, 0.0055);
     this.scene.fog = this.fog;
     this.fogTint.setHex(def.colors.fogTint);
@@ -179,6 +182,14 @@ export class BiomeWorld {
 
   get name(): string {
     return this.def.name;
+  }
+
+  /** Hide (or show) the sky, fog and solid background for transparent camera views. */
+  setBackdrop(visible: boolean): void {
+    this.backdropVisible = visible;
+    this.sky.group.visible = visible;
+    this.scene.fog = visible ? this.fog : null;
+    this.scene.background = visible ? this.bgColor : null;
   }
 
   get clockLabel(): string {
@@ -584,8 +595,14 @@ export class BiomeWorld {
     this.fog.density = (lerp(0.009, 0.0052, s.dayFactor) + this.weather.fogAdd()) * (biomeLight < 0.9 ? 1.25 : 1);
 
     this.water.update(s, elapsed, this.fog.density, Math.max(0.45, biomeLight));
-    if (this.scene.background instanceof THREE.Color) {
-      this.scene.background.copy(this.fog.color);
+    if (this.backdropVisible) {
+      this.sky.group.visible = true;
+      this.scene.fog = this.fog;
+      this.scene.background = this.bgColor.copy(this.fog.color);
+    } else {
+      this.sky.group.visible = false;
+      this.scene.fog = null;
+      this.scene.background = null;
     }
 
     // Resource nodes respawn after a short wait.

@@ -48,6 +48,11 @@ export interface PanelPayload {
   buy?: MarketView[];
   sell?: MarketView[];
   savedAt?: string | null;
+  view?: 'playing' | 'ar' | 'hand';
+  viewAr?: boolean;
+  viewHand?: boolean;
+  viewArReason?: string;
+  viewHandReason?: string;
 }
 
 const GLYPHS: Record<string, string> = Object.fromEntries(Object.values(ITEMS).map((i) => [i.id, i.glyph]));
@@ -428,10 +433,18 @@ export class Panels {
           <button class="btn-panel" type="button" data-pa="save">SAVE NOW</button>
           <button class="btn-panel" type="button" data-pa="title">SAVE &amp; TITLE SCREEN</button>
         </div>
+        <div class="pause__views">
+          <span class="pause__views-label">VIEW</span>
+          <button class="btn-panel${p.view === 'playing' ? ' is-on' : ''}" type="button" data-pa="view-3d" ${p.view === 'playing' ? 'disabled' : ''}>3D VIEW</button>
+          <button class="btn-panel${p.view === 'ar' ? ' is-on' : ''}" type="button" data-pa="view-ar" title="${esc(p.viewArReason ?? 'AR view')}" ${p.view === 'ar' || !p.viewAr ? 'disabled' : ''}>AR VIEW</button>
+          <button class="btn-panel${p.view === 'hand' ? ' is-on' : ''}" type="button" data-pa="view-hand" title="${esc(p.viewHandReason ?? 'Hand control')}" ${p.view === 'hand' || !p.viewHand ? 'disabled' : ''}>HAND CONTROL</button>
+        </div>
+        <p class="panel__note">AR view and hand control run the same live game as 3D view: creatures, scanning, bag, crafting, quests and saves all stay in sync. Your camera is used only while the mode is on.</p>
         <div class="pause__keys">
           <h3>Controls</h3>
           <p><b>Desktop:</b> WASD / arrows move · Shift sprint · Space jump · drag to look · wheel zoom · E interact · Q scan (hold) · R pulse · C capture · F summon / recall · 1–4 quick slot · G use item · V camera · B bag · N book · J quests · Esc pause.</p>
           <p><b>Touch:</b> joystick to move · drag the view to look · RUN / JUMP buttons · on-screen actions for SCAN, PULSE, CAPTURE, SUMMON, BAG, BOOK and USE.</p>
+          <p><b>Hand control:</b> POINT at a creature to scan it · FIST walks forward · PINCH drags the view and a quick PINCH taps buttons, captures a scanned creature or interacts · hold PALM open for an echo pulse.</p>
         </div>
       </div>`;
   }

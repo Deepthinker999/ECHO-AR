@@ -38,19 +38,31 @@ export class Watch {
   scanning = false;
   private readonly look = new THREE.Vector3();
   private readonly toCreature = new THREE.Vector3();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly aimPoint = new THREE.Vector2();
   private lastTarget: Creature | null = null;
   captureBonus = 0;
 
-  /** Run once per frame. `scanHeld` is true while SCAN is held or the Q key is down. */
+  /**
+   * Run once per frame. `scanHeld` is true while SCAN is held or the Q key is down.
+   * `aimNdc` (optional) aims the watch at a hand cursor instead of the screen centre.
+   */
   update(
     dt: number,
     camera: THREE.Camera,
     manager: CreatureManager,
     scanHeld: boolean,
     extraBonus = 0,
+    aimNdc?: { x: number; y: number },
   ): WatchUpdate {
     this.captureBonus = extraBonus;
-    camera.getWorldDirection(this.look);
+    if (aimNdc) {
+      this.aimPoint.set(aimNdc.x, aimNdc.y);
+      this.raycaster.setFromCamera(this.aimPoint, camera);
+      this.look.copy(this.raycaster.ray.direction).normalize();
+    } else {
+      camera.getWorldDirection(this.look);
+    }
 
     let best: Creature | null = null;
     let bestScore = -1;
