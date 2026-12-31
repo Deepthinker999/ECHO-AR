@@ -10,7 +10,7 @@ import { clamp, fbm, lerp, smoothstep } from './noise';
 export const WATER_LEVEL = -0.55;
 export const ISLAND_RADIUS = 86;
 export const TERRAIN_SIZE = 180;
-const TERRAIN_SEGMENTS = 132;
+const TERRAIN_SEGMENTS = 180;
 
 /** Flat meadow height at the centre of the island (player start area). */
 export const MEADOW_HEIGHT = 2.6;
@@ -51,9 +51,9 @@ export function slopeAt(x: number, z: number): number {
 const COLORS = {
   sand: new THREE.Color(0xd9c38f),
   sandWet: new THREE.Color(0x8f8058),
-  grassDark: new THREE.Color(0x2c6b3f),
-  grassMid: new THREE.Color(0x4f9a4a),
-  grassLight: new THREE.Color(0x8cc45a),
+  grassDark: new THREE.Color(0x24553a),
+  grassMid: new THREE.Color(0x43884b),
+  grassLight: new THREE.Color(0xa1cf68),
   rock: new THREE.Color(0x7d8177),
   rockDark: new THREE.Color(0x5a6059),
 };
@@ -77,7 +77,7 @@ function colorAt(x: number, z: number, h: number, slope: number, out: THREE.Colo
 
   // Grass tones, varied by low frequency patches.
   out.copy(COLORS.grassDark).lerp(COLORS.grassMid, smoothstep(0.25, 0.6, patch));
-  out.lerp(COLORS.grassLight, smoothstep(0.55, 0.85, patch2) * 0.55);
+  out.lerp(COLORS.grassLight, smoothstep(0.55, 0.85, patch2) * 0.48);
 
   // Higher ground becomes rocky.
   const highRock = smoothstep(7.2, 9.6, h);
@@ -117,7 +117,7 @@ export function createTerrainMesh(): THREE.Mesh {
     vertexColors: true,
     roughness: 0.95,
     metalness: 0,
-    flatShading: true,
+    flatShading: false,
   });
 
   const mesh = new THREE.Mesh(geo, material);
