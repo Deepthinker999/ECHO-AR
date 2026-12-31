@@ -134,7 +134,7 @@ export class BiomeWorld {
     this.waterLevel = def.waterLevel;
     this.scene.name = def.name;
     this.scene.background = this.bgColor;
-    this.fog = new THREE.FogExp2(0xc9ecff, 0.0055);
+    this.fog = new THREE.FogExp2(0xc9ecff, 0.0046);
     this.scene.fog = this.fog;
     this.fogTint.setHex(def.colors.fogTint);
 
@@ -210,7 +210,7 @@ export class BiomeWorld {
 
   private createTerrain(): THREE.Mesh {
     const size = this.def.size;
-    const segs = this.quality.level === 'high' ? 132 : 96;
+    const segs = this.quality.level === 'high' ? 180 : 128;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
     const position = geo.attributes.position as THREE.BufferAttribute;
@@ -234,7 +234,7 @@ export class BiomeWorld {
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true,
+      vertexColors: true, roughness: 0.88, metalness: 0, flatShading: false,
     }));
     mesh.name = `${this.def.id}-terrain`;
     mesh.receiveShadow = true;
