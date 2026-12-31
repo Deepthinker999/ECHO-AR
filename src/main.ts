@@ -1,4 +1,6 @@
 import './styles/main.css';
+import './styles/hud.css';
+import './styles/panels.css';
 import { Game } from './core/Game';
 
 const app = document.getElementById('app');

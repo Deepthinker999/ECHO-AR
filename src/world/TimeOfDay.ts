@@ -58,6 +58,14 @@ export class TimeOfDay {
     this.update(0);
   }
 
+  /** Jump to a saved clock position without changing the day counter formula. */
+  setClock(time: number, day: number): void {
+    this.day = Math.max(1, Math.floor(day));
+    this.time = ((time % 1) + 1) % 1;
+    this.total = (this.day - 1) * this.cycleSeconds + this.time * this.cycleSeconds;
+    this.update(0);
+  }
+
   update(dt: number): void {
     this.total += dt;
     this.time = (this.time + dt / this.cycleSeconds) % 1;

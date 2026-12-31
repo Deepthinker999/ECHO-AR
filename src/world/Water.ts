@@ -63,7 +63,9 @@ export class Water {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
 
-  constructor() {
+  constructor(colors?: { deep?: number; shallow?: number }) {
+    if (colors?.deep !== undefined) DAY_DEEP.setHex(colors.deep);
+    if (colors?.shallow !== undefined) DAY_SHALLOW.setHex(colors.shallow);
     const geo = new THREE.PlaneGeometry(760, 760, 72, 72);
     geo.rotateX(-Math.PI / 2);
 
@@ -89,11 +91,11 @@ export class Water {
     this.mesh.renderOrder = 1;
   }
 
-  update(state: SkyState, elapsed: number, fogDensity: number): void {
+  update(state: SkyState, elapsed: number, fogDensity: number, brightness = 1): void {
     const u = this.material.uniforms;
     const night = state.nightFactor;
-    (u.uDeep.value as THREE.Color).copy(DAY_DEEP).lerp(NIGHT_DEEP, night);
-    (u.uShallow.value as THREE.Color).copy(DAY_SHALLOW).lerp(NIGHT_SHALLOW, night);
+    (u.uDeep.value as THREE.Color).copy(DAY_DEEP).lerp(NIGHT_DEEP, night).multiplyScalar(brightness);
+    (u.uShallow.value as THREE.Color).copy(DAY_SHALLOW).lerp(NIGHT_SHALLOW, night).multiplyScalar(brightness);
     (u.uHorizon.value as THREE.Color).copy(state.horizon);
     (u.uSunColor.value as THREE.Color).copy(state.sunColor).multiplyScalar(state.dayFactor);
     u.uTime.value = elapsed;

@@ -1,86 +1,129 @@
 # ECHO AR - The World Beyond Reality
 
 An original, single-player, open-world 3D RPG for the mobile browser first, desktop second.
-You explore the island of **Verdant Wilds**, scan creatures with the **ECHO Watch**, and carry
-a whole world inside your wrist device.
+You are a Wayfinder on the island of echoes. Explore six biomes, scan and capture wild
+creatures with the **ECHO Watch**, summon companions through portals, craft at the camp,
+mend broken coins, and uncover the lore of the keepers.
 
-This repository is built in milestones. **Milestone 1 (foundation) and Milestone 11
-(optional AR and hand tracking modes) are complete. Milestones 2-10 are not built yet.**
+**All eleven milestones are built (Milestones 1–11).** The game runs in the browser with
+Three.js, Rapier physics (WebAssembly) and IndexedDB saves. AR mode and hand tracking are
+optional extra modes and never ask for a camera unless you pick them.
 
 ---
 
-## Current status: Milestones 1 + 11 (preview build)
+## What is in the game
 
-### What works now
+### Milestone 1 - Foundation
+- Vite + TypeScript + Three.js project, one command to run and one to build.
+- Animated ECHO AR title screen with a slow orbit over Verdant Wilds.
+- Procedural island, forests, rocks, sea, sky, day/night cycle (one day = 5 minutes),
+  Echo Gate ruin, light motes, and quality presets for phone and desktop.
 
-- **Project setup**: Vite + TypeScript + Three.js. One command to run, one command to build.
-- **Title screen**: animated ECHO AR logo, working **PLAY** button, short loading screen.
-- **3D world (Verdant Wilds)**:
-  - A procedural island: rolling hills, mountains, meadow, sandy shoreline, and sea.
-  - Forests (low-poly conifers and broadleaf trees), bushes, and rocks. All placed with
-    GPU instancing, so 500+ props need only a few draw calls.
-  - Animated water with waves, glints, and distance fog.
-  - Gradient sky shader with a sun disc, plus a star field at night.
-  - Day/night cycle (one full day takes 5 minutes): sun, moonlight, sky, fog, water color,
-    and ambient light follow the clock. The HUD shows the world time.
-  - **Echo Gate**: a glowing ancient ruin in the meadow.
-  - Drifting light motes (fireflies) that glow brighter at night.
-- **Play flow (standard 3D mode)**: press **PLAY** and the camera fades into a slow cinematic
-  orbit over the meadow. Press **MENU** (or **Esc**) to return to the title screen.
-  - **No camera permission is needed in this mode.** The game never asks for the camera
-    or microphone unless you pick one of the optional modes below.
-- **AR MODE (optional, Milestone 11)**:
-  - The title screen checks for WebXR AR support. If the device does not support it, the
-    button is disabled and says why. Nothing is requested without your action.
-  - On a supported phone (Android Chrome with ARCore, HTTPS page), pressing **AR MODE**
-    opens the browser's AR permission prompt. If you deny it or the session fails, the
-    reason is shown and the game stays in standard 3D mode.
-  - In AR, move the phone slowly to find a real surface. A reticle marks the spot. Tap the
-    screen to place a small Echo Gate diorama there. Tap again to move it. **EXIT AR**
-    ends the session and returns to the title screen.
-  - The placed gate is fixed to the local AR space. It does not follow the surface with
-    anchors, and objects are not hidden behind real furniture.
-- **HAND TRACKING (optional, Milestone 11)**:
-  - Pressing **HAND TRACKING** opens the camera prompt, then starts the front camera as a
-    background with a hologram Echo Gate floating over it.
-  - Hand tracking runs on the device with MediaPipe (the model files ship with this repo,
-    nothing is uploaded). The tracked hand is drawn as a skeleton, and the current gesture
-    is shown at the top:
-    - **POINT**: aim your index finger at the Echo Gate to highlight it.
-    - **PINCH**: touch thumb and index finger and move your hand to turn the gate.
-    - **PALM**: hold an open palm to charge and send an echo pulse.
-    - **HOLD**: any gesture kept steady for about 1 second fills the hold bar.
-  - **EXIT** stops the camera and model, and returns to the title screen. If the camera
-    is denied or no camera exists, the reason is shown and the game stays in 3D.
-  - Touch always works: the only control this mode needs is the **EXIT** button.
-- **Responsive UI**: title screen, HUD, AR overlay, and hand tracking overlay work on phone
-  and desktop sizes, with safe-area padding.
-- **Quality presets**: mobile and low-power devices get fewer props, lower pixel ratio, and
-  no shadow maps. Desktop gets shadows and the full scene. Add `?quality=high` or
-  `?quality=low` to the URL to force a preset.
-- **Error handling**: if WebGL is not available, the app shows a clear message instead of
-  a blank page. Permission denials show a short notice.
+### Milestone 2 - Player, movement, physics, cameras
+- Low-poly Wayfinder character with walk, sprint, jump and idle animation.
+- **Rapier** character controller: a capsule that walks on the terrain mesh and collides
+  with trees, rocks, crystals, pillars, the Echo Gate and the camp stones. Deep water and
+  the island edge block movement.
+- Third-person follow camera and first-person camera. Switch with **V** or the **CAM**
+  button. Drag to look, mouse wheel to zoom.
+- Health, stamina, sprint drain, jump, fall-safe ground snaps, and gear effects
+  (Trail Boots make you faster and use less stamina; Echo Lantern lights the dark).
 
-### What is not built yet
+### Milestone 3 - Touch controls and the core loop
+- On touch devices: a real on-screen joystick, drag-to-look on the 3D view, RUN and JUMP
+  buttons, and on-screen buttons for every action. **Touch is always the fallback.**
+- Core loop: explore > gather resources > scan creatures > calm them with a pulse >
+  capture them with an Echo Prism > craft gear > summon a companion > mend coins at the
+  Soul Repairer > sell at the market > travel to new biomes > complete quests.
 
-These belong to Milestones 2-10 and do **not** exist in the game yet:
+### Milestone 4 - Creatures, registry, health and behaviors
+- **18 original species**, three for each of six biomes, each with its own procedural
+  model, colors, lore, rarity, temperament, health, speed, attack and capture ease.
+- Wild creatures wander, shy creatures flee, guardians and fierce creatures chase and
+  attack when their calm is high, and calm creatures approach gently.
+- Every wild creature has **health** and **calm** (sanity). Calm recovers when you give
+  the creature space. A creature calmed below 26 stops fighting. Shaded creatures appear
+  with a dark echo aura and are harder to capture; their coins start **Fractured**.
+- Health 0 sends you back to the biome camp with some echoes lost. Wild creatures respawn.
 
-- Player character, movement, collision, stamina, health (Milestone 2).
-- Orbit camera, first-person camera, V-key / button camera switch (Milestone 2).
-- Mobile joystick and touch camera controls (Milestone 3).
-- Creatures, spawns, and AI behaviors (Milestone 4).
-- ECHO Watch, scanner, capture rules, and coin states (Milestone 5).
-- Summoning animation, portal, and recall (Milestone 6).
-- Inventory, quick slots, and Creature Book (Milestone 7).
-- Master Tool Bench and Soul Repairer (Milestone 8).
-- Level, XP, scriptures, market, quests, and IndexedDB saves (Milestone 9).
-- Extra biomes, weather, LOD systems, and final polish (Milestone 10).
-- Rapier physics is planned for the player milestone and is not installed yet.
+### Milestone 5 - ECHO Watch, scanner, capture, coin states
+- The watch picks the creature nearest the centre of view (up to 18 m).
+- **Hold SCAN (Q)** for about 1.2 s to identify a creature. Scanning adds it to the
+  Creature Book and shows its health, calm and live capture chance.
+- **PULSE (R)** sends a calming ring (7 m) that lowers calm by 22 and costs stamina.
+- **CAPTURE (C)** uses one Echo Prism. It only works on a scanned creature.
+  Capture chance = base 32% + calm up to 42% + weak health up to 22% + species ease +
+  gear bonus (Echo Resonator +15%), clamped to 8–95%. Failing raises the creature's calm.
+- Coins have states: **Dormant** (new) > **Awake** (summoned) > **Fractured** (hurt or
+  shaded) > **Radiant** (mended at the Soul Repairer).
 
-Because those systems do not exist yet, **AR MODE and HAND TRACKING work with the Echo Gate
-and the environment preview, not with the full game.** The title screen has three working
-buttons: **PLAY**, **AR MODE**, and **HAND TRACKING**. AR MODE is disabled (with the reason
-shown) on devices that do not support WebXR AR. Nothing in the UI is a mock button.
+### Milestone 6 - Summoning, portal, companion, recall
+- **SUMMON (F)** opens a portal in front of you: spinning rings, a light pillar and
+  rising sparks. When it finishes, the creature appears as your companion.
+- The companion follows you, fights hostile wild creatures on its own, and heals slowly
+  beside you. **RECALL (F)** returns it to its coin. If it is knocked out, it becomes
+  Fractured and needs the Soul Repairer.
+- When you own several creatures, the quick SUMMON button picks your strongest coin;
+  open the **Creature Book (N)** to summon a specific one.
+
+### Milestone 7 - Inventory and Creature Book
+- **36-slot bag** plus a **4-slot quick belt**. Stacks merge up to each item's limit.
+  Select a bag slot, then another to swap stacks. Select a quick slot, then assign a bag
+  item to it. Use the selected quick item with **G** or **USE**.
+- **Creature Book**: all 18 species, discovered entries with lore and stats, your coins
+  for each species with coin state, level and health, and a **Scriptures** tab with eight
+  lore tablets.
+
+### Milestone 8 - Master Tool Bench and Soul Repairer
+- **Master Tool Bench** (camp): seven recipes — Echo Prism, Warm Loaf, Frost Tonic,
+  Echo Charm, Trail Boots, Echo Lantern and Echo Resonator. Gear works while carried.
+- **Soul Repairer** (camp): mends one coin to Radiant for 2 Echo Crystals and 1 Prism
+  Shard, fully heals it and raises its health by 20%. Shaded and downed creatures need it.
+
+### Milestone 9 - Progression, scriptures, market, quests, saves
+- XP and levels. Each level raises maximum health and stamina. Captures, scans,
+  quests, crafting, repairs and defeats grant XP.
+- **Market stall** (camp): buy prisms, food, tonics and berries; sell resources for
+  echoes.
+- **Eight quests**: First Contact, A Coin in Hand, Answer the Call, Tools of the Trade,
+  Mend the Echo, Words of the Ancients, Beyond the Wilds, Keeper of the Wilds. Rewards are
+  granted as soon as a goal is reached. **J** or the quest tracker opens the quest log.
+- **Eight lore scriptures** hidden in the biomes; collect them for XP and read them in
+  the Book.
+- **IndexedDB saves** (one slot): the game autosaves every 12 seconds and at key moments,
+  and saves on pause or when you return to the title screen. When a save exists, the
+  title screen offers **CONTINUE** and **NEW GAME**. The save holds player position,
+  biome, clock, health, inventory, quick belt, coins, companion, counters, claimed quests,
+  scriptures, visited biomes, XP, level and echoes.
+
+### Milestone 10 - More biomes, weather, LOD, polish
+- **Six biomes**, each a separate Three.js scene with its own terrain, palette, sky and
+  water colors, props, resources, creatures, scriptures and weather:
+  1. Verdant Wilds - camp, Echo Gate, Master Tool Bench, Soul Repairer, market, Waygate.
+  2. Emberlands - hot rock, glowing water, cinder trees and ember crystals.
+  3. Frostveil - snowfields, blue pines, ice spikes and frost blooms.
+  4. Crystal Depths - violet cavern rock and giant glowing crystals.
+  5. Skyreach - pale highlands with stone pillars and golden trees.
+  6. Ancient Expanse - ochre ruins, obelisks and waking guardians.
+- Travel between biomes through the **Waygate** in camp. The world clock keeps running
+  and your companion returns to its coin.
+- **Weather**: each biome cycles through its own weather every 70–120 seconds (rain, mist,
+  snow, blizzard, ash, ember wind, shard drift, high wind, dust storm) with particles,
+  fog and light changes. HUD shows the current weather.
+- **LOD and performance**: low quality halves prop counts and weather particles, removes
+  shadows and limits pixel ratio; creatures beyond 55 m hide small detail parts and run
+  their AI at 5 Hz; biomes are built only when first visited; the hand tracking model is
+  code-split and loads only when selected.
+
+### Milestone 11 - Optional hand tracking and WebXR AR
+- **AR MODE**: checks `navigator.xr` support, asks for AR only after you press the
+  button, handles denial, and falls back to standard 3D. Placing the Echo Gate diorama
+  uses WebXR hit-test. Needs an ARCore Android phone with Chrome and HTTPS.
+- **HAND TRACKING**: front camera, MediaPipe hand landmarks on the device, and gesture
+  controls for a hologram Echo Gate (POINT highlight, PINCH rotate, PALM hold = pulse).
+  Camera denial falls back to 3D.
+- Both modes work as separate preview modes around the Echo Gate model; they are **not
+  yet connected to the full gameplay** (creatures, inventory and quests).
 
 ---
 
@@ -93,10 +136,10 @@ shown) on devices that do not support WebXR AR. Nothing in the UI is a mock butt
 - Optional, for HAND TRACKING: a camera, WebGL 2, and the page served over HTTPS (or
   `localhost`).
 
-## Install and run (beginner friendly)
+## Install and run
 
 1. Open a terminal in this project folder.
-2. Install the packages (only needed once, and again after an update):
+2. Install packages (needed once, and again after an update):
 
    ```bash
    npm install
@@ -109,50 +152,74 @@ shown) on devices that do not support WebXR AR. Nothing in the UI is a mock butt
    ```
 
 4. Open the address it prints, normally <http://localhost:3000>.
-   On a phone in the same network, open the "Network" address that Vite prints.
-   Browsers only allow camera and AR on secure pages, so a phone on a plain network
-   address will still show the disabled AR button and may refuse the camera. Use HTTPS
-   or a tunnel for phone testing of the optional modes.
-5. Click **PLAY**. Click **MENU** or press **Esc** to go back to the title screen.
-6. Optional: click **HAND TRACKING** on desktop or phone. Allow the camera. Show one hand.
-   Press **EXIT** (or **Esc** on desktop) to leave.
+   On a phone in the same network, use the "Network" address Vite prints. Browsers only
+   allow camera and AR on secure pages, so the optional modes need HTTPS or localhost.
+5. Press **PLAY**. When a save exists, **PLAY** becomes **CONTINUE**.
+6. Press **Esc** or **MENU** for the pause panel (Resume, Save Now, Save & Title).
 
-### Other commands
+### Commands
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Copy the MediaPipe Wasm runtime, then start the live dev server on port 3000. |
-| `npm run build` | Copy the Wasm runtime, type-check with TypeScript, and make the production files in `dist/`. |
-| `npm run preview` | Serve the built `dist/` folder on port 4173 to test the real build. |
+| `npm run build` | Copy the Wasm runtime, type-check, and make the production files in `dist/`. |
+| `npm run preview` | Serve the built `dist/` folder on port 4173. |
 | `npm run typecheck` | Run TypeScript checks only. |
 | `npm run copy:wasm` | Copy the MediaPipe vision Wasm files into `public/mediapipe/wasm` by hand. |
 
-`dev` and `build` run the copy step automatically. `public/mediapipe/` is ignored by git;
-it is rebuilt from `node_modules` each time.
+`dev` and `build` run the copy step automatically. `public/mediapipe/` is ignored by git.
 
-### Test it
+## Controls
 
-1. Run `npm run build`. It must finish with no errors.
-2. Run `npm run dev` and open the page.
-3. The loading ring says "Calibrating ECHO Watch..." and then the title screen appears over a
-   slowly turning 3D island.
-4. Check the two optional mode buttons:
-   - On a desktop browser the AR button should be disabled with a short reason.
-   - The hand tracking button should be enabled when a camera is available.
-5. Click **PLAY**. A fade covers the screen and the view moves to a low camera over the
-   meadow with the Echo Gate. The HUD shows "VERDANT WILDS", the world time, a MENU button,
-   and a note that says Milestones 2-10 are not built yet.
-6. Press **MENU** or **Esc**. The title screen returns.
-7. Optional hand tracking test: click **HAND TRACKING**, allow the camera, and hold an open
-   palm toward the camera for about one second. The gesture label should read **PALM** and
-   the gate should flare with an echo pulse. Point with your index finger at the gate, or
-   pinch and move your hand to rotate it. Press **EXIT** to stop the camera.
-8. Optional AR test on an AR phone: open the page over HTTPS, click **AR MODE**, allow AR,
-   move the phone slowly over a table or the floor, and tap to place the Echo Gate.
-9. Optional: use your browser's device toolbar to open a phone viewport. The layout must fit
-   and the scene must still render (lower quality is selected automatically).
+| Action | Desktop | Touch |
+| --- | --- | --- |
+| Move | WASD or arrow keys | Left joystick |
+| Look | Drag on the 3D view | Drag on the 3D view |
+| Zoom (third person) | Mouse wheel | - |
+| Sprint | Hold Shift | Hold RUN |
+| Jump | Space | JUMP |
+| Switch camera | V or CAM button | CAM button |
+| Interact (stations, nodes, scriptures, Waygate) | E | Tap the prompt or action |
+| Scan (hold) | Hold Q | Hold SCAN |
+| Pulse (calm creatures) | R | PULSE |
+| Capture | C | CAPTURE |
+| Summon / recall | F | SUMMON / RECALL |
+| Use quick item | 1–4 select, G use | Tap quick slot, USE |
+| Bag / Book / Quests | B / N / J | BAG / BOOK / quest tracker |
+| Pause | Esc | MENU |
 
----
+On desktop the ECHO Watch targets the creature nearest the centre of the screen. On
+touch the same rule applies: point the camera at the creature, then hold SCAN.
+
+## Quick start guide
+
+1. In camp, open the **Master Tool Bench** and craft an Echo Prism (2 Echo Crystals + 1
+   Meadow Fiber). Gather crystals and fiber from glowing resource nodes in the wilds.
+2. Find a creature (the watch card shows a target when one is in view). Hold **SCAN** to
+   identify it. Use **PULSE** near it to lower its calm, then press **CAPTURE**.
+3. Press **SUMMON** to open a portal and meet your companion.
+4. Use the **Soul Repairer** to mend a coin to Radiant. Visit the **market** to buy and
+   sell. Open the **Waygate** to travel to another biome.
+5. Complete quests, collect the eight scriptures, and build your collection in the Book.
+
+## Test it
+
+1. `npm run build` must finish with no errors.
+2. `npm run dev`, open the page, and press **PLAY**.
+3. Walk with WASD, jump with Space, sprint with Shift, and press V to swap cameras.
+4. Open **B** (bag): 36 slots and 4 quick slots. Assign an item to a quick slot and use
+   Glowberry with 1 then G after taking damage.
+5. Walk to the Master Tool Bench (glowing table in camp), press E, and craft an Echo Prism.
+6. Find a creature, hold Q on it, press R near it, then C to capture it. Summon it with F,
+   then recall it with F.
+7. Press Esc and use **SAVE & TITLE SCREEN**. Reload the page: **CONTINUE** must restore
+   your biome, bag, coins, quests and position.
+8. Mobile check: open the page in a phone viewport or on a phone. The joystick, RUN/JUMP,
+   quick belt and action buttons must fit on screen. Drag the view to look around.
+9. Optional hand tracking test: on the title screen press **HAND TRACKING**, allow the
+   camera, and show one hand. Hold an open palm for about one second to fire a pulse.
+10. Optional AR test on an AR phone: open the page over HTTPS, press **AR MODE**, allow
+    AR, move the phone over a floor or table, and tap to place the Echo Gate.
 
 ## Project structure
 
@@ -168,96 +235,114 @@ scripts/
 src/
   main.ts                   Entry point: creates the Game
   core/
-    Game.ts                 Renderer, main loop, menu/play/AR/hand state, cameras, fader, notices
+    Game.ts                 Renderer, main loop, modes, gameplay actions, save flow, travel
     quality.ts              Low/high quality presets and device detection
+    SaveSystem.ts           IndexedDB save slot (load, save, clear)
+  player/
+    Player.ts               Player model, animation, Rapier character controller, stats
+  camera/
+    CameraRig.ts            Third-person orbit and first-person camera
+  controls/
+    Input.ts                Keyboard, mouse drag, wheel, touch joystick and touch buttons
   world/
     noise.ts                Deterministic noise and random helpers
-    Terrain.ts              Island height field, colors, terrain mesh
+    Terrain.ts              Verdant Wilds height field, colors, terrain mesh
     Sky.ts                  Sky shader with sun disc and star field
-    Water.ts                Animated sea shader
+    Water.ts                Animated sea shader (palette per biome)
     TimeOfDay.ts            Day/night clock, sun direction, sky and light colors
-    VerdantWilds.ts         Biome 01: combines terrain, sky, sea, light, forests, ruin
+    Weather.ts              Weather particles, fog and light effects
+    biomes.ts               Six biome definitions: height, palette, props, spawns, weather
+    BiomeWorld.ts           Generic biome: terrain, props, resource nodes, scriptures, LOD
+    VerdantWilds.ts         Biome 01 plus Echo Gate and keeper camp stations
+  creatures/
+    creatureData.ts         18 species: look, temperament, habitat, stats and lore
+    CreatureMesh.ts         Procedural low-poly creature models
+    Creature.ts             Creature state, movement, animation, markers, LOD
+    CreatureBook.ts         Captured coins, coin states, discovery
+    CreatureManager.ts      Wild spawns, creature AI, summoning portal, companion AI
+    Effects.ts              Pulse rings, capture bursts, summoning portals
+  watch/
+    Watch.ts                Target selection, scan timer, capture chance
+  inventory/
+    items.ts                Item registry
+    Inventory.ts            36-slot bag plus 4-slot quick belt
+  crafting/
+    recipes.ts              Bench recipes, market stock, repair cost
+  progression/
+    Progress.ts             XP, levels, quest counters, echoes, claimed rewards
+    scriptures.ts           Eight original lore scriptures and positions
   ar/
     support.ts              WebXR AR and camera feature checks
-    gateModel.ts            Small Echo Gate model used by the AR and hand scenes
-    ArMode.ts               WebXR immersive-ar session, hit-test reticle, gate placement, overlay
-    handGestures.ts         Hand landmark connections and the pinch/palm/point classifier
+    gateModel.ts            Echo Gate model used by the AR and hand scenes
+    ArMode.ts               WebXR immersive-ar session, hit-test, gate placement, overlay
+    handGestures.ts         Hand landmark connections and pinch/palm/point classifier
     HandMode.ts             Camera feed, MediaPipe hand tracking, gesture routing, holo scene
   interface/
-    MainMenu.ts             Title screen, PLAY and optional mode buttons with support text
-    Hud.ts                  In-game overlay: area, clock, menu button, preview note
+    MainMenu.ts             Title screen, PLAY/CONTINUE/NEW GAME and optional mode buttons
+    Hud.ts                  Vitals, watch card, quest tracker, quick belt, actions, touch UI
+    Panels.ts               Bag, Book, Bench, Repairer, Market, Waygate, Quests, Pause
     Notice.ts               Dismissible message banner for denials and fallbacks
     ScreenFader.ts          Loading and transition fade
   styles/
-    main.css                All UI styling and responsive rules
+    main.css                Base, title screen, old HUD, AR/hand overlays, fader
+    hud.css                 Full-game HUD, touch controls, phone layout
+    panels.css              Panel styling and phone layout
 ```
 
-Folders for the other milestones (`player`, `camera`, `creatures`, `watch`, `inventory`,
-`crafting`, `progression`, `controls`) will be added when their systems are built.
+## How the systems work
 
-## World architecture (for the next biomes)
-
-- The world is described by a height function in `src/world/Terrain.ts`. Props are placed by
-  reading that same function, so nothing floats and nothing sinks.
-- `VerdantWilds` is one self-contained biome class: it owns its scene, sky, water, lights,
-  and props. Future biomes (Emberlands, Frostveil, Crystal Depths, Skyreach, Ancient
-  Expanse) can follow the same pattern and be loaded or streamed next to this one.
-- `TimeOfDay` is shared logic. Every visual system reads its `state`, so sky, fog, water,
-  and lights stay consistent when more biomes are added.
-
-## How the optional modes work
-
-- **Separate modes**: `Game` has four modes: `menu`, `playing` (standard 3D), `ar`, and
-  `hand`. AR and hand tracking each build their own small Three.js scene. The Verdant Wilds
-  scene is paused and hidden while they run, and resumes when they end. Standard 3D play
-  never touches the camera or WebXR.
-- **Permissions on demand**: support is checked at the title screen without asking for
-  anything. The AR session or camera stream is requested only inside the button click, so
-  the browser sees a real user action.
-- **AR loop**: `ArMode` requests an `immersive-ar` session with `hit-test` and an optional
-  `dom-overlay` (for the EXIT AR button and hints). Every XR frame it reads the hit-test
-  result for the viewer and moves a reticle. A tap (`select`) copies the reticle pose to
-  the gate group and plays a pop-in. If the session ends, fails, or is denied, `Game`
-  returns to the 3D title screen and shows a notice.
-- **Hand loop**: `HandMode` opens the front camera, loads
-  `public/models/hand_landmarker.task` with the MediaPipe tasks-vision runtime (code-split
-  so standard play does not download it), and runs detection on each new camera frame.
-  `handGestures.ts` turns the 21 landmarks into `pinch`, `palm`, `point`, or `none` with
-  simple distance rules, so no handedness or camera calibration is needed. `HandMode` maps
-  those to the gate (raycast highlight, yaw/tilt, pulse energy) and tracks the hold timer.
-- **Transparent canvas**: the renderer is created with `alpha: true`. In hand mode the
-  clear color alpha is set to 0 so the camera video behind the canvas shows through.
+- **Physics**: `Player.setBiome()` builds a fresh Rapier world per biome with a terrain
+  trimesh sampled from the same height function as the visual mesh, plus static cylinders
+  for trunks, big rocks, crystal spires, obelisks, Echo Gate pillars and camp stones. A
+  capsule character uses Rapier's kinematic character controller with autostep, snap to
+  ground and slope limits.
+- **Creatures**: `CreatureManager` spawns the active biome's species away from the camp,
+  runs wild AI each frame, and respawns one creature at a time. A single companion is
+  supported; its health is stored on its coin.
+- **Capture math** lives in `Watch.chanceFor()`. Capture and pulse both read and change
+  live creature state, and the HUD watch card always shows the current chance.
+- **Saving** uses one IndexedDB object store (`echo-ar` > `saves` > `slot-1`). Save
+  version is checked on load. If IndexedDB is unavailable the game still plays and says
+  it could not save.
+- **Optional AR and hand tracking** stay separate from the standard 3D game: they build
+  their own Three.js scene, pause the world, and resume on exit. No permission is asked
+  until you select one of those buttons.
+- **Weather** particles follow the active camera, fade between kinds, and add fog and a
+  light multiplier while active.
 
 ## Performance notes
 
-- Trees, rocks, and bushes use `InstancedMesh` (one draw call per shape, not per object).
-- Low quality turns off shadows, uses fewer props, and limits the pixel ratio to 1.25.
-- Particle count for light motes is capped by the quality preset.
-- The scene renders only when the tab is visible (standard requestAnimationFrame behavior).
-- MediaPipe and its Wasm runtime load only when HAND TRACKING is selected, and the model
-  uses the CPU delegate for wide device support. Hand tracking runs on each new camera frame
-  and draws a simple scene, which keeps it light.
-- Target is 30 FPS on mobile. Measure on your own device; real phone FPS has not been
-  measured yet.
+- Trees, rocks, bushes and spires use GPU instancing (one draw call per shape per biome).
+- Low quality halves prop counts and weather particles, removes shadow maps, and limits
+  pixel ratio to 1.25. Desktop gets shadows and the full prop counts.
+- Biomes are built on first visit and then cached. Only the active biome renders.
+- LOD: creatures beyond 55 m hide small detail parts and update AI at 5 Hz. Distant
+  terrain and props use the camera frustum.
+- The preview bundle is about 2.7 MB (941 kB gzip) because Rapier embeds its WebAssembly
+  in the JavaScript bundle. MediaPipe stays a separate chunk loaded on demand.
+- **Real phone frame rate has not been measured.** Software-rendered desktop tests run
+  slowly, so target 30 FPS on a real phone still needs a check on a real device.
 
-## Roadmap
+## Honest limits
 
-1. **Milestone 1 - Foundation** (done): project, title screen, 3D environment, Play flow.
-2. Milestone 2 - Player character, movement, physics, both cameras and camera switch.
-3. Milestone 3 - Mobile touch controls and the first biome gameplay loop.
-4. Milestone 4 - Creatures, data registry, health and sanity, behaviors.
-5. Milestone 5 - ECHO Watch, scanner, capture rules, coin states.
-6. Milestone 6 - Summoning sequence, portal, recall.
-7. Milestone 7 - Inventory (36 slots with 4 quick slots) and Creature Book.
-8. Milestone 8 - Master Tool Bench and Soul Repairer.
-9. Milestone 9 - Progression, scriptures, market, quests, IndexedDB saves.
-10. Milestone 10 - More biomes, weather, LOD, polish.
-11. **Milestone 11 - Optional hand tracking and WebXR AR** (done, as separate modes on the
-    preview build).
+- AR MODE and HAND TRACKING are optional preview modes around the Echo Gate model. They
+  do not yet control the player, creatures or inventory inside AR or with hand gestures.
+- The placed AR gate is fixed to local AR space. It does not use surface anchors and is
+  not hidden behind real furniture.
+- Real AR sessions and real-camera hand tracking could not be verified in the build
+  environment. They were checked with stubbed WebXR and synthetic hand landmarks only.
+- There is no audio, no multiplayer, and no cloud save. One save slot is stored in this
+  browser's IndexedDB.
+- The market sells items and buys resources; it does not trade captured creatures.
+
+## Roadmap notes
+
+All eleven milestones are built. Natural next steps: connect AR/hand modes to the real
+gameplay, add more creatures and quests, add sound, and test frame rate on real phones.
 
 ## Licenses and originality
 
 All names, creatures, lore, UI, and art are original to ECHO AR. The project uses the
-open-source Three.js library (MIT) and Vite (MIT). Hand tracking uses
-`@mediapipe/tasks-vision` and the MediaPipe hand landmark model (Apache-2.0). No protected
-characters or assets are used.
+open-source Three.js library (MIT), Vite (MIT), and Rapier (`@dimforge/rapier3d-compat`,
+Apache-2.0). Hand tracking uses `@mediapipe/tasks-vision` and the MediaPipe hand landmark
+model (Apache-2.0). No protected characters or assets are used.
