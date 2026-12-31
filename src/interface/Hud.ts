@@ -2,7 +2,7 @@ export interface HudHandlers {
   onMenu: () => void;
 }
 
-/** Minimal in-game overlay for Milestone 1: location, clock and a Menu button. */
+/** In-game overlay for the 3D preview: location, clock, Menu button and an honest preview note. */
 export class Hud {
   private readonly el: HTMLElement;
   private readonly clockEl: HTMLElement;
@@ -31,11 +31,12 @@ export class Hud {
           <button class="hud__btn" type="button" data-action="menu">MENU</button>
         </div>
       </div>
-      <aside class="hud__note" aria-label="Milestone note">
-        <span class="hud__note-tag">MILESTONE 1</span>
+      <aside class="hud__note" aria-label="Preview note">
+        <span class="hud__note-tag">PREVIEW BUILD</span>
         <p>
-          <strong>Environment preview.</strong> You are looking at Verdant Wilds, the first biome.
-          The player, cameras, creatures and the ECHO Watch arrive in the next milestones.
+          <strong>Environment preview.</strong> Verdant Wilds and the Echo Gate are built.
+          The player, creatures, watch, inventory and story (Milestones 2–10) are not built yet.
+          Optional AR and hand tracking modes are on the title screen.
         </p>
         <button class="hud__note-close" type="button" data-action="dismiss" aria-label="Hide note">&times;</button>
       </aside>

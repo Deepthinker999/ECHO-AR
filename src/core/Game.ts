@@ -2,18 +2,27 @@ import * as THREE from 'three';
 import { VerdantWilds } from '../world/VerdantWilds';
 import { MainMenu } from '../interface/MainMenu';
 import { Hud } from '../interface/Hud';
+import { Notice } from '../interface/Notice';
 import { ScreenFader, wait } from '../interface/ScreenFader';
+import { ArMode, type ArEndReason } from '../ar/ArMode';
+import { HandMode } from '../ar/HandMode';
+import { checkArSupport, checkHandSupport, errorMessage } from '../ar/support';
 import { detectQuality, pixelRatioFor, type QualitySettings } from './quality';
 
-type Mode = 'menu' | 'playing';
+type Mode = 'menu' | 'playing' | 'ar' | 'hand';
 
 const MENU_ORBIT_RADIUS = 86;
 const PLAY_ORBIT_RADIUS = 23;
+const WORLD_CLEAR = 0x07131a;
 
 /**
  * Owns the renderer, the world and the main loop.
- * For Milestone 1 the "playing" state uses a slow showcase camera over the meadow.
- * Milestone 2 will replace it with the real player and camera rigs.
+ *
+ * Modes:
+ * - menu:    title screen over a slow orbit of the whole island.
+ * - playing: standard 3D preview over the meadow (no camera permission needed).
+ * - ar:      optional WebXR AR mode (ArMode).
+ * - hand:    optional hand tracking mode (HandMode).
  */
 export class Game {
   private readonly root: HTMLElement;
@@ -30,6 +39,9 @@ export class Game {
   private menu!: MainMenu;
   private hud!: Hud;
   private fader!: ScreenFader;
+  private notice!: Notice;
+  private arMode!: ArMode;
+  private handMode!: HandMode;
 
   private mode: Mode = 'menu';
   private busy = false;
@@ -58,8 +70,17 @@ export class Game {
 
     this.world = new VerdantWilds(this.quality);
 
-    this.menu = new MainMenu(this.root, { onPlay: () => void this.play() });
+    this.menu = new MainMenu(this.root, {
+      onPlay: () => void this.play(),
+      onAr: () => void this.startAr(),
+      onHand: () => void this.startHand(),
+    });
     this.hud = new Hud(this.root, { onMenu: () => void this.toMenu() });
+    this.notice = new Notice(this.root);
+    this.arMode = new ArMode(this.root, this.renderer, {
+      onEnd: (reason, message) => this.onArEnded(reason, message),
+    });
+    this.handMode = new HandMode(this.root, { onExit: () => void this.leaveHand() });
 
     this.bindEvents();
     this.resize();
@@ -72,6 +93,15 @@ export class Game {
     await wait(380);
     this.fader.setVisible(false);
     this.menu.show();
+
+    // Check the optional modes in the background. This never asks for permissions.
+    void this.refreshModeSupport();
+  }
+
+  private async refreshModeSupport(): Promise<void> {
+    const ar = await checkArSupport();
+    this.menu.setModeSupport('ar', ar);
+    this.menu.setModeSupport('hand', checkHandSupport());
   }
 
   private createRenderer(): boolean {
@@ -79,7 +109,8 @@ export class Game {
       this.renderer = new THREE.WebGLRenderer({
         antialias: this.quality.antialias,
         powerPreference: 'high-performance',
-        alpha: false,
+        // A transparent canvas lets the hand tracking camera feed show through.
+        alpha: true,
         stencil: false,
       });
     } catch {
@@ -88,6 +119,8 @@ export class Game {
     }
 
     this.renderer.setPixelRatio(pixelRatioFor(this.quality));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setClearColor(WORLD_CLEAR, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
@@ -125,9 +158,9 @@ export class Game {
       if (!document.hidden) this.clock.getDelta();
     });
     window.addEventListener('keydown', (event) => {
-      if (event.code === 'Escape' && this.mode === 'playing') {
-        void this.toMenu();
-      }
+      if (event.code !== 'Escape') return;
+      if (this.mode === 'playing') void this.toMenu();
+      else if (this.mode === 'hand') void this.leaveHand();
     });
   }
 
@@ -143,11 +176,12 @@ export class Game {
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
     }
+    this.handMode?.resize(aspect);
   }
 
   /** Fade to black, switch state, then fade back in. */
   private async play(): Promise<void> {
-    if (this.busy || this.mode === 'playing') return;
+    if (this.busy || this.mode !== 'menu') return;
     this.busy = true;
     await this.fader.play('Entering Verdant Wilds…', () => {
       this.mode = 'playing';
@@ -171,11 +205,109 @@ export class Game {
     this.busy = false;
   }
 
-  private tick = (): void => {
+  /**
+   * Optional WebXR AR mode. The AR permission prompt appears only here, after
+   * the user picks AR MODE. On denial or failure the game falls back to the
+   * standard 3D title screen and shows the reason.
+   */
+  private async startAr(): Promise<void> {
+    if (this.busy || this.mode !== 'menu') return;
+    this.busy = true;
+    this.menu.hide();
+    this.fader.setVisible(true, 'Starting AR mode…');
+    try {
+      // Called directly from the click so the browser still sees the user gesture.
+      await this.arMode.start();
+      this.mode = 'ar';
+      this.modeElapsed = 0;
+    } catch (error) {
+      this.mode = 'menu';
+      this.menu.show();
+      this.notice.show(errorMessage(error, 'AR could not start. You can play in standard 3D mode.'));
+    } finally {
+      this.fader.setVisible(false);
+      this.busy = false;
+    }
+  }
+
+  private onArEnded(reason: ArEndReason, message?: string): void {
+    this.mode = 'menu';
+    this.modeElapsed = 0;
+    this.hud.hide();
+    this.menu.show();
+    this.resize();
+    this.clock.getDelta();
+    if (reason === 'error') {
+      this.notice.show(message ?? 'The AR session stopped. You are back in standard 3D mode.');
+    }
+  }
+
+  /**
+   * Optional hand tracking mode. The camera permission prompt appears only here,
+   * after the user picks HAND TRACKING. On denial or failure the game falls back
+   * to the standard 3D title screen and shows the reason.
+   */
+  private async startHand(): Promise<void> {
+    if (this.busy || this.mode !== 'menu') return;
+    this.busy = true;
+    this.menu.hide();
+    this.fader.setVisible(true, 'Starting hand tracking…');
+    let started = false;
+    try {
+      // Called directly from the click so the browser still sees the user gesture.
+      await this.handMode.start();
+      started = true;
+      this.mode = 'hand';
+      this.modeElapsed = 0;
+      this.renderer.setClearColor(0x000000, 0);
+      this.handMode.resize(window.innerWidth / Math.max(window.innerHeight, 1));
+    } catch (error) {
+      this.menu.show();
+      this.notice.show(
+        errorMessage(error, 'Hand tracking could not start. You can play in standard 3D mode.'),
+      );
+    } finally {
+      this.fader.setVisible(false);
+      this.busy = false;
+      if (!started) this.renderer.setClearColor(WORLD_CLEAR, 1);
+    }
+  }
+
+  private async leaveHand(): Promise<void> {
+    if (this.busy || this.mode !== 'hand') return;
+    this.busy = true;
+    try {
+      await this.fader.play('Leaving hand tracking…', () => {
+        this.handMode.stop();
+        this.mode = 'menu';
+        this.modeElapsed = 0;
+        this.renderer.setClearColor(WORLD_CLEAR, 1);
+        this.menu.show();
+      });
+    } finally {
+      this.fader.setVisible(false);
+      this.busy = false;
+    }
+  }
+
+  private tick = (time?: number, frame?: XRFrame): void => {
     if (!this.started) return;
 
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.elapsed += dt;
+
+    if (this.mode === 'ar') {
+      this.arMode.update(dt, frame);
+      this.renderer.render(this.arMode.scene, this.arMode.camera);
+      return;
+    }
+
+    if (this.mode === 'hand') {
+      this.handMode.update(dt, time ?? performance.now());
+      this.renderer.render(this.handMode.scene, this.handMode.camera);
+      return;
+    }
+
     this.modeElapsed += dt;
 
     const camera = this.mode === 'menu' ? this.menuCamera : this.playCamera;
